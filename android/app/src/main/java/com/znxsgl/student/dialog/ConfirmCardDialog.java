@@ -27,11 +27,21 @@ public class ConfirmCardDialog extends Dialog {
     private final String negativeText;
     private final String positiveText;
     private final OnConfirmListener listener;
+    /** 可选：点击左侧按钮后的动作（为空则只关闭弹窗） */
+    private final OnConfirmListener negativeListener;
 
     public ConfirmCardDialog(@NonNull Context context,
                              String label, String title, String desc,
                              String negativeText, String positiveText,
                              OnConfirmListener listener) {
+        this(context, label, title, desc, negativeText, positiveText, listener, null);
+    }
+
+    public ConfirmCardDialog(@NonNull Context context,
+                             String label, String title, String desc,
+                             String negativeText, String positiveText,
+                             OnConfirmListener listener,
+                             OnConfirmListener negativeListener) {
         super(context, R.style.LoadingDialog);
         this.label = label;
         this.title = title;
@@ -39,6 +49,7 @@ public class ConfirmCardDialog extends Dialog {
         this.negativeText = negativeText;
         this.positiveText = positiveText;
         this.listener = listener;
+        this.negativeListener = negativeListener;
     }
 
     @Override
@@ -76,7 +87,10 @@ public class ConfirmCardDialog extends Dialog {
         btnNo.setText(negativeText);
         btnYes.setText(positiveText);
 
-        btnNo.setOnClickListener(v -> dismiss());
+        btnNo.setOnClickListener(v -> {
+            dismiss();
+            if (negativeListener != null) negativeListener.onConfirm();
+        });
         btnYes.setOnClickListener(v -> {
             dismiss();
             if (listener != null) listener.onConfirm();

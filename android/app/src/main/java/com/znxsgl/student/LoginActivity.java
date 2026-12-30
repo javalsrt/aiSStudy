@@ -71,12 +71,16 @@ public class LoginActivity extends AppCompatActivity {
                     .apply();
         }
 
-        // 已登录直接进主页
+        // 已登录且 token 未过期直接进主页；过期则清掉会话，走一键登录/登录页
         String token = prefs.getString("token", null);
-        if (token != null) {
-            startActivity(new Intent(this, MainActivity.class));
-            finish();
-            return;
+        if (token != null && !token.trim().isEmpty()) {
+            if (RetrofitClient.isTokenExpired(token)) {
+                prefs.edit().remove("token").remove("userId").apply();
+            } else {
+                startActivity(new Intent(this, MainActivity.class));
+                finish();
+                return;
+            }
         }
 
         // 记住密码且保存了账号密码时，跳一键登录页

@@ -161,9 +161,12 @@ public class QuizController {
                 if (d != null) difficulty = d;
             } catch (Exception ignored) {}
 
-            // 查已完成章节
+            // 查已完成章节（只取仍启用且未删除的章节，避免按已下架章节出题）
             List<Long> chapterIds = jdbc.queryForList(
-                    "SELECT DISTINCT chapter_id FROM chapter_read_progress WHERE user_id = ? AND course_id = ?",
+                    "SELECT DISTINCT p.chapter_id FROM chapter_read_progress p " +
+                    "JOIN course_chapter c ON c.id = p.chapter_id " +
+                    "WHERE p.user_id = ? AND p.course_id = ? AND c.deleted = 0 AND c.status = 1 " +
+                    "ORDER BY p.chapter_id",
                     Long.class, userId, courseId);
             // 演示账号使用固定题库，不依赖章节学习进度
             boolean demo = false;

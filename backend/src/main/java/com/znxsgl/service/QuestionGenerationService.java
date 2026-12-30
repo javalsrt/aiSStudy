@@ -26,6 +26,8 @@ public class QuestionGenerationService {
 
     private static final String SYSTEM_PROMPT = "你是专业出题专家，只输出纯JSON数组，不要任何解释文字。";
     private static final int PROMPT_CONTEXT_MAX_LEN = 4000;
+    /** 出题提示词/解析结构版本：结构变化时递增，使旧题库缓存失效并重新生成 */
+    private static final String PROMPT_VERSION = "v2";
 
     private final LlmService llmService;
     private final RagService ragService;
@@ -59,7 +61,8 @@ public class QuestionGenerationService {
                                                    List<Long> chapterIds) {
         List<Long> sortedChapters = new ArrayList<>(chapterIds != null ? chapterIds : Collections.emptyList());
         Collections.sort(sortedChapters);
-        String cacheKey = md5(courseId + "|" + difficulty + "|" + subject + "|" + subjectType + "|" + sortedChapters + "|" + contentVersion(courseId));
+        String cacheKey = md5(courseId + "|" + difficulty + "|" + subject + "|" + subjectType + "|" + sortedChapters
+                + "|" + contentVersion(courseId) + "|" + PROMPT_VERSION);
 
         // 1. 题库/Redis 缓存命中
         List<Map<String, Object>> cached = bankService.get(cacheKey);
@@ -155,7 +158,7 @@ public class QuestionGenerationService {
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
                 String raw = llmService.chatQueued(SYSTEM_PROMPT, prompt);
-                List<Map<String, Object>> questions = parseQuestions(raw);
+                List<Map<String, Object>> questions = parseQuestions(raw, subject);
                 if (!questions.isEmpty()) {
                     System.out.println("=== 并行出题[" + type + "]成功 " + questions.size() + " 道");
                     return questions;
@@ -180,16 +183,16 @@ public class QuestionGenerationService {
         String schema;
         String rule;
         if ("单选".equals(type)) {
-            schema = "[{\"type\":\"单选\",\"subject\":\"" + subject + "\",\"question\":\"...\",\"knowledge\":\"知识点名称\",\"options\":[\"A.xxx\",\"B.xxx*\"]}]";
+            schema = "[{\"type\":\"单选\",\"subject\":\"" + subject + "\",\"question\":\"...\",\"knowledge\":\"知识点名称\",\"options\":[\"A.xxx\",\"B.xxx*\"],\"graph\":\"y=2*x+3\"}]";
             rule = "- 选择题4个选项，正确答案末尾加 *";
         } else if ("判断".equals(type)) {
             schema = "[{\"type\":\"判断\",\"subject\":\"" + subject + "\",\"question\":\"...\",\"knowledge\":\"知识点名称\",\"options\":[\"正确*\",\"错误\"]}]";
             rule = "- 判断题正确项加 *";
         } else if ("解析".equals(type)) {
-            schema = "[{\"type\":\"解析\",\"subject\":\"" + subject + "\",\"question\":\"...\",\"answer\":\"...\"}]";
+            schema = "[{\"type\":\"解析\",\"subject\":\"" + subject + "\",\"question\":\"...\",\"knowledge\":\"知识点名称\",\"answer\":\"...\"}]";
             rule = "- 解析题答案附在题后";
         } else {
-            schema = "[{\"type\":\"填空\",\"subject\":\"" + subject + "\",\"question\":\"...\",\"answer\":\"...\"}]";
+            schema = "[{\"type\":\"填空\",\"subject\":\"" + subject + "\",\"question\":\"...\",\"knowledge\":\"知识点名称\",\"answer\":\"...\"}]";
             rule = "- 填空题答案附在题后";
         }
 
@@ -200,8 +203,11 @@ public class QuestionGenerationService {
                 "出题范围：仅基于以下章节内容出题，不要超纲：\n" +
                 "---\n%s\n---\n" +
                 "要求：\n%s\n" +
-                "- 选择题/判断题必须额外输出 knowledge 字段：本题对应的知识点名称（4-12字）；同一知识点在不同题目中必须使用完全相同的名称\n" +
+                "- 每题必须额外输出 knowledge 字段：本题对应的知识点名称（4-12字）；同一知识点在不同题目中必须使用完全相同的名称\n" +
                 "- 涉及数学公式时必须使用 LaTeX 语法：行内公式用 $...$ 包裹（如 $x^2+1$），独立公式用 $$...$$ 包裹，分数用 \\frac{}{}，禁止用 x^2/2! 这类纯文本形式表达公式。\n" +
+                "- 若题目涉及函数图像（一次函数、二次函数、三角函数等），可附加 graph 字段给前端画图：" +
+                "纯文本函数表达式，自变量为 x，必须显式写乘号 *，如 \"y=2*x+3\"、\"y=x^2-4\"，" +
+                "支持 + - * / ^ sqrt() sin() cos() tan() log() ln() abs() exp() 及 pi、e；不需要画图的题不要输出该字段\n" +
                 "- 只输出纯JSON数组，不要解释，不要Markdown代码块。\n" +
                 "- 格式示例：%s",
                 count, type, subject, subjectType, difficultyDesc, safeContext, rule, schema);
@@ -224,8 +230,8 @@ public class QuestionGenerationService {
             return "";
         }
     }
-    /** 与 QuizController 原有解析逻辑保持一致。 */
-    private List<Map<String, Object>> parseQuestions(String raw) {
+    /** 与 QuizController 原有解析逻辑保持一致，并补全 knowledge / graph 字段（BKT 知识点绑定与函数图像绘制需要）。 */
+    private List<Map<String, Object>> parseQuestions(String raw, String fallbackSubject) {
         List<Map<String, Object>> list = new ArrayList<>();
         if (raw == null || raw.trim().isEmpty()) return list;
         try {
@@ -246,7 +252,9 @@ public class QuestionGenerationService {
                 JsonNode n = arr.get(i);
                 q.put("questionIndex", i + 1);
                 q.put("questionType", n.path("type").asText());
-                q.put("subject", n.path("subject").asText(subjectOrEmpty(n, "subject")));
+                String qSubject = n.path("subject").asText("").trim();
+                // AI 偶尔漏写 subject，回退为本次出题的科目名，避免错题按「其他」分组
+                q.put("subject", qSubject.isEmpty() ? (fallbackSubject == null ? "" : fallbackSubject) : qSubject);
                 q.put("question", n.path("question").asText());
                 JsonNode opts = n.path("options");
                 if (opts.isArray()) {
@@ -263,6 +271,14 @@ public class QuestionGenerationService {
                 if (n.has("answer")) {
                     q.put("correctAnswer", n.path("answer").asText());
                 }
+                if (n.hasNonNull("knowledge")) {
+                    String k = n.path("knowledge").asText("").trim();
+                    if (!k.isEmpty()) q.put("knowledge", k);
+                }
+                if (n.hasNonNull("graph")) {
+                    String g = n.path("graph").asText("").trim();
+                    if (!g.isEmpty()) q.put("graph", g);
+                }
                 list.add(q);
             }
         } catch (Exception e) {
@@ -271,35 +287,58 @@ public class QuestionGenerationService {
         return list;
     }
 
-    private String subjectOrEmpty(JsonNode n, String field) {
-        return n.path(field).asText("");
-    }
-
     private String loadContext(String subject, List<Long> chapterIds) {
         if (chapterIds == null || chapterIds.isEmpty()) {
             return "";
         }
+        String outline = chapterOutline(chapterIds);
+        String body = "";
         try {
-            String context = ragService.retrieveByChapters(chapterIds, subject);
-            if (context != null && !context.trim().isEmpty()) {
-                return truncate(context, PROMPT_CONTEXT_MAX_LEN);
-            }
+            body = ragService.retrieveByChapters(chapterIds, subject);
         } catch (Exception e) {
             System.out.println("=== RAG 检索异常: " + e.getMessage());
         }
+        if (body == null || body.trim().isEmpty()) {
+            try {
+                String placeholders = chapterIds.stream().map(x -> "?").collect(Collectors.joining(","));
+                List<String> contents = jdbc.queryForList(
+                        "SELECT content FROM course_lesson WHERE chapter_id IN (" + placeholders + ") " +
+                        "AND content IS NOT NULL AND content != ''",
+                        String.class, chapterIds.toArray());
+                if (contents != null && !contents.isEmpty()) {
+                    body = String.join("\n---\n", contents);
+                }
+            } catch (Exception e) {
+                System.out.println("=== 课时内容回退加载失败: " + e.getMessage());
+            }
+        }
+        if (body == null || body.trim().isEmpty()) {
+            return "";
+        }
+        // 章节范围放在最前面，让 AI 明确本次出题对应的章节
+        return truncate(outline + body, PROMPT_CONTEXT_MAX_LEN);
+    }
+
+    /** 已学章节的目录标题，作为出题上下文的一部分 */
+    private String chapterOutline(List<Long> chapterIds) {
         try {
             String placeholders = chapterIds.stream().map(x -> "?").collect(Collectors.joining(","));
-            List<String> contents = jdbc.queryForList(
-                    "SELECT content FROM course_lesson WHERE chapter_id IN (" + placeholders + ") " +
-                    "AND content IS NOT NULL AND content != ''",
-                    String.class, chapterIds.toArray());
-            if (contents != null && !contents.isEmpty()) {
-                return truncate(String.join("\n---\n", contents), PROMPT_CONTEXT_MAX_LEN);
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT chapter_no, chapter_name FROM course_chapter WHERE id IN (" + placeholders + ") " +
+                    "AND deleted = 0 ORDER BY chapter_no, id",
+                    chapterIds.toArray());
+            if (rows.isEmpty()) return "";
+            StringBuilder sb = new StringBuilder("章节范围：");
+            for (int i = 0; i < rows.size(); i++) {
+                Map<String, Object> r = rows.get(i);
+                if (i > 0) sb.append("；");
+                sb.append("第").append(r.get("chapter_no")).append("章 ")
+                  .append(r.get("chapter_name"));
             }
+            return sb.append("\n\n").toString();
         } catch (Exception e) {
-            System.out.println("=== 课时内容回退加载失败: " + e.getMessage());
+            return "";
         }
-        return "";
     }
 
     /**

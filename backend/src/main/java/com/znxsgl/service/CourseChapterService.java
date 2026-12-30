@@ -533,6 +533,9 @@ public class CourseChapterService {
             return result;
         }
         if (rows.isEmpty()) {
+            // 空文件 / 格式不匹配时给出明确失败状态，避免前端显示「导入成功 0 章 0 课时」
+            result.getFailures().add(new ImportFailureDTO(0, "未解析到有效的章节/课时数据，请检查文件格式或模板"));
+            result.setFailCount(1);
             return result;
         }
         if (rows.size() > 1000) {

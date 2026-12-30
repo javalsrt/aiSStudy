@@ -87,7 +87,14 @@ public class SplashActivity extends AppCompatActivity {
         navigated = true;
         SharedPreferences prefs = getSharedPreferences("znxsgl", MODE_PRIVATE);
         String token = prefs.getString("token", null);
-        Intent next = token != null
+        // 长时间未打开 App 时本地 token 可能已过期：启动时先校验，过期直接清掉走登录流程（记住密码时会进一键登录），
+        // 避免带着过期 token 进入主页后满屏「登录已过期」提示
+        boolean loggedIn = token != null && !token.trim().isEmpty()
+                && !RetrofitClient.isTokenExpired(token);
+        if (!loggedIn && token != null) {
+            prefs.edit().remove("token").remove("userId").apply();
+        }
+        Intent next = loggedIn
                 ? new Intent(this, MainActivity.class)
                 : new Intent(this, LoginActivity.class);
         startActivity(next);

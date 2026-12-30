@@ -611,8 +611,14 @@ export function CourseChaptersPage() {
                           <ChevronRight className="w-4 h-4 text-neutral-400" />
                         )}
                         <div>
-                          <div className="font-medium text-neutral-900">
-                            第{chapter.chapterNo}章 {chapter.chapterName}
+                          <div className="font-medium text-neutral-900 flex items-center gap-2">
+                            <span>第{chapter.chapterNo}章 {chapter.chapterName}</span>
+                            <Badge
+                              variant={chapter.status === 1 ? 'success' : 'secondary'}
+                              className="text-[11px] font-normal px-1.5 py-0"
+                            >
+                              {chapter.status === 1 ? '已启用' : '已禁用'}
+                            </Badge>
                           </div>
                           {chapter.description && (
                             <div className="text-xs text-neutral-500 mt-0.5 line-clamp-1">{chapter.description}</div>
@@ -690,6 +696,12 @@ export function CourseChaptersPage() {
                                     <div className="text-xs text-neutral-500 flex items-center gap-2 mt-0.5">
                                       <Badge variant="outline" className="text-xs font-normal px-1.5 py-0">
                                         {RESOURCE_LABELS[lesson.resourceType] || lesson.resourceType}
+                                      </Badge>
+                                      <Badge
+                                        variant={lesson.status === 1 ? 'success' : 'secondary'}
+                                        className="text-xs font-normal px-1.5 py-0"
+                                      >
+                                        {lesson.status === 1 ? '已启用' : '已禁用'}
                                       </Badge>
                                       {lesson.duration != null && lesson.duration > 0 && (
                                         <span>{Math.ceil(lesson.duration / 60)} 分钟</span>
@@ -875,7 +887,20 @@ export function CourseChaptersPage() {
               </a>
             </div>
             {importResult && (
-              <div className="rounded-xl border border-neutral-200 bg-surface-primary p-4 space-y-3">
+              <div
+                className={`rounded-xl border p-4 space-y-3 ${
+                  importResult.failCount === 0
+                    ? 'border-emerald-200 bg-emerald-50/60'
+                    : 'border-danger/30 bg-danger/5'
+                }`}
+              >
+                <div className={`flex items-center gap-2 text-sm font-medium ${
+                  importResult.failCount === 0 ? 'text-emerald-600' : 'text-danger'
+                }`}>
+                  {importResult.failCount === 0
+                    ? `导入成功：已写入 ${importResult.chapterCount} 个章节、${importResult.lessonCount} 个课时`
+                    : `导入失败：存在 ${importResult.failCount} 处错误，未写入任何数据`}
+                </div>
                 <div className="flex items-center gap-4 text-sm">
                   <span className="text-neutral-600">章节：<strong className="text-neutral-900">{importResult.chapterCount}</strong></span>
                   <span className="text-neutral-600">课时：<strong className="text-neutral-900">{importResult.lessonCount}</strong></span>
@@ -885,7 +910,7 @@ export function CourseChaptersPage() {
                   <div className="max-h-40 overflow-y-auto text-xs space-y-1">
                     {importResult.failures.map((f, idx) => (
                       <div key={idx} className="text-danger">
-                        第 {f.row} 行：{f.reason}
+                        {f.row > 0 ? `第 ${f.row} 行：` : ''}{f.reason}
                       </div>
                     ))}
                   </div>

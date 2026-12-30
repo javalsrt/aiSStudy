@@ -129,6 +129,10 @@ public class FocusFragment extends Fragment {
                 if (paperBoard != null) paperBoard.setVisibility(View.VISIBLE);
                 setNavVisible(true);
                 setQuizStatusBar(false);
+                // 关闭答题区即视为取消本次答题，避免切页时仍提示「正在答题」
+                quizActive = false;
+                quizQuestions.clear();
+                if (quizAdapter != null) quizAdapter.notifyDataSetChanged();
             });
 
             // ViewPager2 内部的 RecyclerView 默认可获得焦点：软键盘弹起或窗口尺寸变化时，
@@ -581,13 +585,19 @@ public class FocusFragment extends Fragment {
         }
     }
 
-    /** 点课程纸卡：直接进入该课程的章节 */
+    /** 点课程纸卡（含「进入」胶囊）：进入答题流程，由 AI 按已学章节内容出题 */
     private void openCourseCard(Object item) {
         if (!(item instanceof StudentCourse) || getContext() == null) return;
         StudentCourse c = (StudentCourse) item;
+        showStartConfirm(c.getCourseName(), c.getCourseId());
+    }
+
+    /** 进入该课程的章节学习页 */
+    private void openChapterLearn(String courseName, long courseId) {
+        if (getContext() == null) return;
         startActivity(new Intent(getContext(), ChapterLearnActivity.class)
-                .putExtra("courseId", c.getCourseId())
-                .putExtra("courseName", c.getCourseName()));
+                .putExtra("courseId", courseId)
+                .putExtra("courseName", courseName));
     }
 
     private int dp(int val) {
@@ -611,24 +621,35 @@ public class FocusFragment extends Fragment {
                         } catch (Exception ignored) {}
                         final boolean ok = canQuiz;
                         handler.post(() -> {
+                            if (!isAdded() || getContext() == null) return;
                             if (!ok) {
-                                Toast.makeText(RetrofitClient.safeContext(getContext()), "请先学习章节内容再答题", Toast.LENGTH_SHORT).show();
+                                // 还没有学习记录：引导先去章节学习，学完再回来答题
+                                new com.znxsgl.student.dialog.ConfirmCardDialog(getContext(),
+                                        "请先学习章节", "还没有学习过「" + subject + "」的章节内容",
+                                        "AI 会根据你学过的章节内容出题，先去章节学习页完成任意课时吧。",
+                                        "取消", "去学习",
+                                        () -> openChapterLearn(subject, courseId)).show();
                                 return;
                             }
-                            new com.znxsgl.student.dialog.ConfirmCardDialog(getContext(),
-                                    "开始练习", "是否开始学习「" + subject + "」？",
-                                    "AI 将为「" + subject + "」生成一套练习题。",
-                                    "否", "是", () -> startQuiz(subject, courseId)).show();
+                            showStartDialog(subject, courseId);
                         });
                     }
                     @Override public void onFailure(Call<ResponseBody> c, Throwable t) {
                         if (!isAdded()) return;
-                        handler.post(() -> new com.znxsgl.student.dialog.ConfirmCardDialog(getContext(),
-                                "开始练习", "是否开始学习「" + subject + "」？",
-                                "AI 将为「" + subject + "」生成一套练习题。",
-                                "否", "是", () -> startQuiz(subject, courseId)).show());
+                        handler.post(() -> showStartDialog(subject, courseId));
                     }
                 });
+    }
+
+    /** 是否开始答题：左侧去章节学习，右侧直接进入答题界面 */
+    private void showStartDialog(String subject, long courseId) {
+        if (!isAdded() || getContext() == null) return;
+        new com.znxsgl.student.dialog.ConfirmCardDialog(getContext(),
+                "开始练习", "是否开始学习「" + subject + "」？",
+                "AI 将根据你学过的章节内容生成一套练习题。",
+                "章节学习", "开始答题",
+                () -> startQuiz(subject, courseId),
+                () -> openChapterLearn(subject, courseId)).show();
     }
 
     private void startQuiz(String subject, long courseId) {

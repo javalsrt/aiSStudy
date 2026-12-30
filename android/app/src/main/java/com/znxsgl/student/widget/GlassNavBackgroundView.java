@@ -53,8 +53,8 @@ public class GlassNavBackgroundView extends View {
         setClickable(false);
         setFocusable(false);
 
-        // 冷白薄雾：只在底部略加重，压住文字背后的花色，上方保持通透
-        tintPaint.setColor(0x14F7FAFF);
+        // 冷白薄雾：保留一点透视感，同时压住文字背后的内容，避免页面文字透出来导致导航栏像"消失/变透明"
+        tintPaint.setColor(0xF0F7FAFF);
 
         edgePaint.setStyle(Paint.Style.STROKE);
         innerPaint.setStyle(Paint.Style.STROKE);
@@ -80,10 +80,11 @@ public class GlassNavBackgroundView extends View {
         float inset = dp(0.5f);
         insetRect.set(inset, inset, w - inset, h - inset);
 
-        // 冷白薄雾：上疏下密，保持上方通透，同时压住底部文字背后的花色
+        // 冷白薄雾：高不透明度磨砂白底（上略透、下更实），压住导航栏后方的课程卡片/文字，
+        // 避免页面内容透出来导致导航栏看起来像"完全透明/消失"
         tintPaint.setShader(new LinearGradient(
                 0, 0, 0, h,
-                new int[]{0x0AF7FAFF, 0x14F7FAFF, 0x2EF7FAFF},
+                new int[]{0xE8F7FAFF, 0xF0F7FAFF, 0xF6F7FAFF},
                 new float[]{0f, .45f, 1f},
                 Shader.TileMode.CLAMP));
 

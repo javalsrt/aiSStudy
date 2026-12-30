@@ -126,6 +126,25 @@ public class RetrofitClient {
     }
 
     /**
+     * 判断本地保存的 JWT 是否已过期（读取 payload 中的 exp 字段，秒级时间戳）。
+     * 解析失败或没有 exp 字段时按未过期处理。
+     */
+    public static boolean isTokenExpired(String token) {
+        if (token == null || token.trim().isEmpty()) return false;
+        try {
+            String[] parts = token.split("\\.");
+            if (parts.length < 2) return false;
+            String payload = new String(android.util.Base64.decode(parts[1].replace("=", ""),
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            long exp = new org.json.JSONObject(payload).optLong("exp", 0L);
+            return exp > 0 && exp * 1000L <= System.currentTimeMillis();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
      * 获取可用 Context：优先使用传入的 context；当传入为 null（如 Fragment 已销毁后
      * 异步回调中调用 getContext()）时，降级为 Application 上下文，避免 Toast 等组件 NPE。
      */
@@ -138,22 +157,39 @@ public class RetrofitClient {
             HttpLoggingInterceptor logging = new HttpLoggingInterceptor();
             logging.setLevel(HttpLoggingInterceptor.Level.BODY);
 
-            // 401/403 拦截器：token 过期或账号在其他设备登录时跳转登录页
+            // 401 拦截器：token 过期或账号在其他设备登录时跳转登录页
             Interceptor authInterceptor = chain -> {
-                Response response = chain.proceed(chain.request());
+                okhttp3.Request request = chain.request();
+                Response response = chain.proceed(request);
                 int code = response.code();
-                if ((code == 401 || code == 403) && appContext != null) {
-                    // 在主线程提示并跳转登录页
-                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
-                        Toast.makeText(appContext, "登录已过期，请重新登录", Toast.LENGTH_LONG).show();
-                        // 清除本地 token
+                String path = request.url().encodedPath();
+                // 只处理 401：403 是权限不足（如某功能无权限），不能当成登录过期把用户踢回登录页
+                if (code == 401 && appContext != null && !path.startsWith("/api/auth/")) {
+                    String auth = request.header("Authorization");
+                    if (auth != null && auth.startsWith("Bearer ")) {
+                        final String requestToken = auth.substring(7).trim();
                         SharedPreferences prefs = appContext.getSharedPreferences("znxsgl", 0);
-                        prefs.edit().remove("token").remove("userId").apply();
-                        // 跳转登录页
-                        Intent intent = new Intent(appContext, LoginActivity.class);
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                        appContext.startActivity(intent);
-                    });
+                        boolean shouldHandle = false;
+                        synchronized (RetrofitClient.class) {
+                            String current = prefs.getString("token", null);
+                            // 只处理「当前登录态」的 token 失效：
+                            // 旧会话残留请求晚到的 401（token 已不是当前 token）直接忽略，
+                            // 否则重新登录成功后新 token 会被旧请求清掉，页面反复提示登录已过期
+                            if (!requestToken.isEmpty() && requestToken.equals(current)) {
+                                prefs.edit().remove("token").remove("userId").commit();
+                                shouldHandle = true;
+                            }
+                        }
+                        if (shouldHandle) {
+                            // 在主线程提示并跳转登录页（多个并发请求同时 401 只会触发一次）
+                            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                                Toast.makeText(appContext, "登录已过期，请重新登录", Toast.LENGTH_LONG).show();
+                                Intent intent = new Intent(appContext, LoginActivity.class);
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                appContext.startActivity(intent);
+                            });
+                        }
+                    }
                 }
                 return response;
             };
