@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /assets/screens/
 
-Sitemap: https://www.zhixuezhida.top/sitemap.xml
+Sitemap: https://zhzdai.xyz/sitemap.xml
