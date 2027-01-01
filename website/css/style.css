@@ -155,61 +155,51 @@ a { color: inherit; text-decoration: none; }
 .stat b { display: block; font-size: 26px; font-weight: 700; background: linear-gradient(120deg, #fff, #b9c4ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .stat span { font-size: 12.5px; color: rgba(255,255,255,.5); letter-spacing: .5px; }
 
-/* 手机样机（uiverse 悬浮卡片风格：暗色机身+悬停3D倾斜+三色辉光，题目悬停浮现） */
-/* 手机样机（原有悬浮动画已移除，改由多光标搭建引擎控制出场） */
-.hero-phone { position: relative; display: flex; justify-content: center; }
-@keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+/* 手机样机：真实 App 刷题截图（深色金属机身 + 浅色高分屏） */
+.hero-phone { position: relative; display: flex; justify-content: center; align-items: center; padding: 14px 0; }
 .phone {
-  position: relative; width: 300px;
-  border-radius: 42px;
-  background: #000; border: 3px solid rgb(17, 4, 94);
-  padding: 14px;
-  /* 默认：3D 倾斜 + 三层辉光（吸睛状态），题目隐藏 */
-  transform: rotate3d(5, 5, 10, -28deg);
+  position: relative; width: 304px; margin: 0 auto;
+  /* G2 连续圆角：曲率连续过渡（squircle），不支持 corner-shape 时回退普通圆角 */
+  border-radius: 64px;
+  corner-shape: squircle;
+  padding: 5px;
+  /* 银色金属边框：多段高光模拟抛光钛金属反射 */
+  background: linear-gradient(140deg,
+    #fdfeff 0%, #d9dee6 11%, #9aa3b1 25%, #f1f4f8 39%,
+    #adb5c2 53%, #7f8897 67%, #e3e8ef 81%, #9ba4b2 93%, #f7f9fb 100%);
+  border: 1px solid rgba(255, 255, 255, .72);
   box-shadow:
-    -40px 0px 5px 10px #289FED,
-    -80px 0px 10px 20px #9dd2f5,
-    -120px 0px 20px 40px #374650,
-    0 30px 80px rgba(0,0,0,.55);
+    0 44px 90px rgba(0, 0, 0, .58),
+    0 6px 18px rgba(0, 0, 0, .38),
+    0 0 0 1px rgba(16, 20, 30, .62),
+    inset 0 1px 1px rgba(255, 255, 255, .95),
+    inset 0 -1px 2px rgba(58, 66, 82, .52),
+    0 0 85px rgba(176, 198, 255, .2);
+  transform: perspective(1300px) rotateY(-8deg) rotateX(2deg);
+  transition: transform .8s cubic-bezier(.22, .61, .36, 1), box-shadow .6s ease;
   z-index: 2;
-  transition: transform 1s ease, box-shadow 1s ease;
 }
 .phone:hover {
-  /* 悬停：回正 + 辉光收敛，题目浮现 */
-  transform: none;
-  box-shadow: 0 30px 80px rgba(0,0,0,.55);
+  transform: perspective(1300px) rotateY(-1deg) rotateX(0deg) translateY(-4px);
+  box-shadow:
+    0 50px 96px rgba(0, 0, 0, .6),
+    0 8px 22px rgba(0, 0, 0, .4),
+    0 0 0 1px rgba(16, 20, 30, .62),
+    inset 0 1px 1px rgba(255, 255, 255, .95),
+    inset 0 -1px 2px rgba(58, 66, 82, .52),
+    0 0 105px rgba(176, 198, 255, .28);
 }
-.phone-notch { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: 110px; height: 26px; background: #000; border-radius: 0 0 16px 16px; z-index: 3; }
 .phone-screen {
-  border-radius: 30px;
-  background: linear-gradient(170deg, #0b0d17, #101426);
-  color: #f3f0e8;
-  padding: 44px 16px 18px;
-  overflow: hidden;
-  display: flex; flex-direction: column; gap: 22px;
-  /* 撑回原刷题内容的高度比例，斜置黑屏时长宽比例与旧版一致 */
-  min-height: 555px;
+  position: relative; border-radius: 58px; corner-shape: squircle; overflow: hidden; background: #ffffff;
+  aspect-ratio: 1200 / 2670; line-height: 0;
 }
-.phone-shadow { position: absolute; bottom: -30px; left: 50%; transform: translateX(-50%); width: 240px; height: 40px; background: rgba(40,159,237,.5); filter: blur(40px); }
-
-.app-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: rgba(255,255,255,.62); margin-bottom: 0; }
-.app-title { font-weight: 600; }
-.app-timer { font-family: var(--mono); font-size: 11px; background: rgba(255,255,255,.08); padding: 3px 8px; border-radius: 6px; }
-
-/* 悬停前隐藏屏内容（uiverse 卡片同款 reveal 交互）：斜置时纯黑屏，悬停回正浮现公式 */
-.app-head, .app-formula { opacity: 0; transition: opacity .5s ease; }
-.phone:hover .app-head, .phone:hover .app-formula { opacity: 1; }
-
-/* 手机屏内容：黄金分割率 · MathJax 公式展示（金色点缀呼应「黄金」） */
-.app-formula { flex: 1; justify-content: space-evenly; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.af-tag { align-self: center; display: inline-block; font-size: 10.5px; color: #f2c879; background: rgba(242,200,121,.14); padding: 4px 12px; border-radius: 999px; font-weight: 700; letter-spacing: 1px; }
-.af-card { background: #1c2033; border-radius: 12px; padding: 13px 10px 9px; border: 1px solid rgba(255,255,255,.08); text-align: center; }
-.af-name { font-size: 10px; color: rgba(255,255,255,.45); letter-spacing: 1px; margin-bottom: 2px; }
-.af-math { color: #eadfc0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
-.af-math.gold { color: #f2c879; font-size: 16px; }
-.af-math.small { color: rgba(255,255,255,.85); font-size: 12.5px; }
-.af-card .af-math + .af-math { margin-top: 8px; }
-.af-note { font-size: 10.5px; line-height: 1.75; color: rgba(255,255,255,.55); text-align: center; padding: 0 2px; }
+.phone-screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.phone-shadow {
+  position: absolute; bottom: -22px; left: 50%; transform: translateX(-50%);
+  width: 260px; height: 46px; border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(10, 132, 255, .42), transparent 70%);
+  filter: blur(30px); z-index: 1; pointer-events: none;
+}
 
 /* ===== 通用区块 ===== */
 .section { padding: 110px 0; }
@@ -1323,11 +1313,19 @@ a { color: inherit; text-decoration: none; }
   display: flex; align-items: center; justify-content: center;
   width: 46px; height: 46px; border-radius: 14px;
   margin: 0 auto 10px;
-  color: var(--oc, var(--blue));
-  background: color-mix(in srgb, var(--oc, var(--blue)) 12%, #fff);
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--oc, var(--blue)) 22%, transparent);
+  color: #3a4354;
+  /* 银色金属材质：多段高光模拟抛光金属，与首页手机银色边框呼应 */
+  background: linear-gradient(140deg,
+    #fdfeff 0%, #d9dee6 11%, #9aa3b1 25%, #f1f4f8 39%,
+    #adb5c2 53%, #7f8897 67%, #e3e8ef 81%, #9ba4b2 93%, #f7f9fb 100%);
+  border: 1px solid rgba(255, 255, 255, .85);
+  box-shadow:
+    0 6px 16px rgba(15, 23, 42, .14),
+    0 0 0 1px rgba(120, 130, 148, .32),
+    inset 0 1px 1px rgba(255, 255, 255, .95),
+    inset 0 -1px 2px rgba(58, 66, 82, .38);
 }
-.orbit-card .oc-icon svg { stroke: var(--oc, var(--blue)); }
+.orbit-card .oc-icon svg { stroke: #3a4354; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .55)); }
 .orbit-card h3 { font-size: 16px; font-weight: 600; margin-bottom: 5px; color: var(--ink); }
 .orbit-card p { font-size: 13px; line-height: 1.55; color: var(--ink-2); margin: 0; }
 /* 窄屏回退：取消公转，改回普通网格 */
@@ -1387,35 +1385,18 @@ a { color: inherit; text-decoration: none; }
 
 .pill-btn:hover {
   transform: translateY(-3px);
-  /* 常驻一圈四边均匀的白色光晕，保证上下左右都有视觉反馈 */
-  box-shadow: 0 0 0 6px rgba(255, 255, 255, .22), 0 10px 20px rgba(0, 0, 0, 0.2);
+  background: #ffffff;
+  /* 柔和的蓝色投影 + 内描边，避免旧版白色环在深色底上形成灰色硬边 */
+  box-shadow: 0 10px 26px rgba(10, 132, 255, .38), inset 0 0 0 1px rgba(255, 255, 255, .35);
 }
 
 .pill-btn:active {
   transform: translateY(-1px);
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, .18), 0 5px 10px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 5px 14px rgba(10, 132, 255, .32), inset 0 0 0 1px rgba(255, 255, 255, .3);
 }
 
-.pill-btn::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  /* 悬停时一圈白光从胶囊边缘向外扩散：环状阴影不会遮住按钮内容，扩散半径小于按钮间距，避免被相邻按钮切断 */
-  box-shadow: 0 0 0 0 rgba(255, 255, 255, .5);
-  opacity: 0;
-  transition: box-shadow .3s ease, opacity .3s ease;
-}
-
-.pill-btn:hover::after {
-  opacity: 1;
-  box-shadow: 0 0 0 12px rgba(255, 255, 255, 0);
-  transition: box-shadow .55s cubic-bezier(.22, .61, .36, 1), opacity .55s cubic-bezier(.22, .61, .36, 1);
-}
+/* 悬停扩散光环已移除（会造成按钮边缘灰边假象），保留干净的悬浮投影 */
+.pill-btn::after { display: none; }
 
 /* ===== 低性能自动降级（JS 帧率监测触发） ===== */
 /* 连续检测到低帧率时，html.low-perf 停掉重绘型动画，保留静态视觉与合成器动画 */
@@ -1454,4 +1435,14 @@ a { color: inherit; text-decoration: none; }
   #page-courses .ad-table th:nth-child(4), #page-courses .ad-table td:nth-child(4) {
     display: none;
   }
+}
+
+/* ===== 首页手机样机（真实截图）响应式 ===== */
+@media (max-width: 960px) {
+  .phone { transform: none; }
+  .phone:hover { transform: translateY(-3px); }
+}
+@media (max-width: 420px) {
+  .phone { width: 286px; border-radius: 60px; padding: 4px; }
+  .phone-screen { border-radius: 55px; }
 }
