@@ -222,7 +222,7 @@ export function LoginPage() {
           {/* 底部品牌标识（解密文字） */}
           <div className="self-start">
             <DecryptText
-              text="DeepSeek V4.1 Flash 1017"
+              text="DeepSeek new"
               className="font-mono text-xl font-semibold tracking-widest text-white/85"
               speed={46}
               cycles={6}
@@ -474,7 +474,7 @@ export function LoginPage() {
 
           <div className="text-center mt-4">
             <DecryptText
-              text="DeepSeek V4.1 Flash 1017"
+              text="DeepSeek new"
               className="font-mono text-xs font-semibold tracking-widest text-neutral-400"
               speed={46}
               cycles={6}

@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>技术论文 · 基于 RAG 的课程智能答疑与自适应出题系统的设计与实现 · 智学职达</title>
+  <meta name="description" content="智学职达系统技术论文：完整解析课程资料 RAG 检索、BGE-M3 向量化、章节约束四题型并行出题、单飞与两级缓存、BKT 知识追踪、AI Agent 工具编排、WebSocket 实时通信与高并发降级设计。" />
+  <meta name="keywords" content="RAG,检索增强生成,BGE-M3,自适应出题,贝叶斯知识追踪,BKT,智能答疑,并发控制,智学职达" />
+  <meta name="author" content="智学职达" />
+  <link rel="canonical" href="https://www.zhixuezhida.top/paper.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="技术论文 · 基于 RAG 的课程智能答疑与自适应出题系统的设计与实现" />
+  <meta property="og:description" content="从课程语料向量化检索、章节范围约束出题，到 BKT 知识追踪与全链路降级，完整呈现算法与工程实现。" />
+  <meta property="og:url" content="https://www.zhixuezhida.top/paper.html" />
+  <meta property="og:site_name" content="智学职达" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+  <meta name="theme-color" content="#ffffff" />
+  <link rel="stylesheet" href="css/style.css?v=20261117a" />
+  <link rel="stylesheet" href="css/paper.css?v=20270103a" />
+</head>
+<body class="paper-page">
+  <a class="paper-skip" href="#abstract">跳到正文</a>
+  <div class="paper-progress" id="readProgress" aria-hidden="true"></div>
+
+  <!-- ===== 导航（沿用官网样式） ===== -->
+  <header class="nav" id="nav">
+    <div class="nav-inner">
+      <a class="logo" href="index.html">
+        <img class="logo-img" src="assets/logo.png" alt="智学职达" />
+        智学职达
+      </a>
+      <nav class="nav-links" id="navLinks" aria-label="论文导航">
+        <a href="#abstract">摘要</a>
+        <a href="#rag">RAG 答疑</a>
+        <a href="#quiz">自适应出题</a>
+        <a href="#bkt">知识追踪</a>
+        <a href="#support">工程实现</a>
+        <a href="#eval">系统评测</a>
+        <a href="index.html">返回官网</a>
+      </nav>
+      <button class="nav-toggle" id="navToggle" aria-label="菜单">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===== Hero ===== -->
+  <section class="paper-hero" id="top">
+    <div class="wrap">
+      <div class="paper-kicker"><i></i>TECHNICAL PAPER · 系统技术论文</div>
+      <h1>基于 RAG 的课程智能答疑与<br /><span class="grad-text">自适应出题系统</span>的设计与实现</h1>
+      <p class="paper-hero-sub">
+        以「智学职达」真实工程为样本，完整拆解一条从课程语料出发的技术链路：文档解析与句边界分块、BGE-M3 向量检索、章节范围约束的四题型并行组卷、Singleflight 合并与两级缓存、贝叶斯知识追踪（BKT），以及贯穿全链路的限流、降级与实时通信。
+      </p>
+      <div class="paper-hero-meta">
+        <span>计算机科学与技术 · 智能教育系统方向</span>
+        <span>8 章 · 6 幅可交互架构图 · 4 组实测数据 · 25 篇可核查文献</span>
+        <span>不含个人信息 · 参数与代码均来自当前实现</span>
+      </div>
+      <div class="hero-actions">
+        <a class="pill-btn small" href="#abstract">开始阅读</a>
+        <a class="pill-btn small ghost" href="#overview">查看系统架构</a>
+        <a class="pill-btn small ghost" href="index.html">返回官网</a>
+      </div>
+      <div class="paper-metrics" aria-label="系统核心指标">
+        <div class="pm-item"><b>66 张</b><span>MySQL 业务数据表<br />覆盖 8 大业务域</span></div>
+        <div class="pm-item"><b>1024 维</b><span>本地 BGE-M3 语义向量<br />L2 归一化 + 余弦检索</span></div>
+        <div class="pm-item"><b>15 题</b><span>单选 7 · 判断 3 · 解析 3 · 填空 2<br />四题型 CompletableFuture 并行</span></div>
+        <div class="pm-item"><b>1032 / 0</b><span>Locust 压测请求 / 失败<br />平均 33.1 ms · P95 100 ms</span></div>
+        <div class="pm-item"><b>94.4%</b><span>RAG 分块 Hit@1<br />字符二元组基线 61.1%</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 正文布局：目录 + 内容 ===== -->
+  <div class="paper-layout">
+    <aside class="paper-toc" aria-label="论文目录">
+      <div class="toc-inner">
+        <div class="toc-title">Contents · 目录</div>
+        <nav class="toc-nav" id="tocNav">
+          <a href="#abstract"><span class="toc-no">00</span>摘要与贡献</a>
+          <a href="#overview"><span class="toc-no">01</span>绪论与系统概览</a>
+          <a href="#tech"><span class="toc-no">02</span>相关技术基础</a>
+          <a href="#rag"><span class="toc-no">03</span>智能答疑链路</a>
+          <a href="#quiz"><span class="toc-no">04</span>自适应出题引擎</a>
+          <a href="#bkt"><span class="toc-no">05</span>知识追踪 BKT</a>
+          <a href="#support"><span class="toc-no">06</span>系统支撑与工程实现</a>
+          <a href="#eval"><span class="toc-no">07</span>系统评测与讨论</a>
+          <a href="#conclusion"><span class="toc-no">08</span>结论与展望</a>
+          <a href="#refs"><span class="toc-no">RF</span>参考文献</a>
+        </nav>
+        <div class="toc-progress">
+          <span>阅读进度 <b id="tocPercent">0%</b></span>
+          <div class="toc-meter"><i id="tocMeter"></i></div>
+        </div>
+      </div>
+    </aside>
+
+    <article class="paper-body">
+      <!-- ================= 摘要 ================= -->
+      <section class="paper-section" id="abstract">
+        <div class="sec-eyebrow">ABSTRACT · 摘要</div>
+        <h2>摘要</h2>
+        <div class="abstract-box">
+          <span class="abstract-label">摘要 / ABSTRACT</span>
+          <p>
+            职业教育课堂中，课程答疑高度重复、练习内容难以匹配学习进度、学情数据难以沉淀为可解释的指标。面向这一场景，本文以「智学职达」智慧学习系统为对象，给出一个以检索增强生成（Retrieval-Augmented Generation，RAG）<sup class="cite"><a href="#ref-1">[1]</a><a href="#ref-2">[2]</a><a href="#ref-3">[3]</a></sup>与贝叶斯知识追踪（Bayesian Knowledge Tracing，BKT）<sup class="cite"><a href="#ref-9">[9]</a></sup>为核心的课程智能答疑与自适应出题系统的设计、实现与评测。
+          </p>
+          <p>
+            系统以 Spring Boot 3.2、MySQL 8、Redis 7 为后端主体，Android 原生客户端与 React 管理端通过统一的 REST / WebSocket 接口访问。课程资料在本地经 FastAPI 部署的 BGE-M3 模型<sup class="cite"><a href="#ref-4">[4]</a></sup>输出 1024 维归一化向量，文本按约 500 字、优先在句号或换行处切块后写入 <code class="inline-code">document_vector</code>。答疑在课程群聊 <code class="inline-code">@AI</code> 时触发：问题向量与同课程分块计算余弦相似度，取 Top-5 且分数大于 0.3 的片段注入课程助教提示词；当 Embedding 服务或向量数据不可用时，依次降级为关键词匹配与课时正文。出题以学生已学且仍启用的章节为边界，把单选 7、判断 3、解析 3、填空 2 共 15 题拆分为四个 <code class="inline-code">CompletableFuture</code> 并行生成，并通过 MD5 参数指纹、<code class="inline-code">ConcurrentHashMap</code> 单飞合并与 Redis + MySQL 两级缓存抑制重复调用；交卷时对主观题执行批量大模型语义判分，以字符二元组 Dice 相似度兜底，再按除解析题外的逐题结果执行 BKT 更新与薄弱知识点优先排序。
+          </p>
+          <p>
+            在真实工程环境中的评测显示：检索对比实验（1 门课程、6 章、18 个分块、18 条口语化查询）中，BGE-M3 分块 Hit@1 为 94.4%、Hit@5 为 100%、MRR 为 0.956，高于字符二元组词频基线的 61.1%、94.4% 与 0.719；Locust 压测 1032 次请求全部成功，平均响应时间 33.1 ms、P95 100 ms、吞吐 35.4 req/s；2026 年 12 月的一次真实学生出题返回全部 15 题并均带知识点标注。本文同时说明了检索样本单一、尚未开展课堂对照实验等局限，并讨论了混合检索、向量索引与深度知识追踪等改进方向。
+          </p>
+        </div>
+        <div class="keywords">
+          <b>关键词：</b>
+          <span class="chip accent">检索增强生成</span>
+          <span class="chip accent">BGE-M3</span>
+          <span class="chip accent">自适应出题</span>
+          <span class="chip accent">贝叶斯知识追踪</span>
+          <span class="chip accent">并发控制</span>
+          <span class="chip accent">降级设计</span>
+        </div>
+
+        <div class="callout">
+          <b>论文定位与数据口径。</b>这是一篇面向官网展示的工程型技术论文，不包含作者个人信息。文中的表结构、参数取值与代码片段均来自仓库当前实现；实验指标来自项目测试记录，BKT 推演部分按实现公式计算并已明确标注，不宣称为真实课堂对照实验结果。
+        </div>
+
+        <h3>本文的主要工作</h3>
+        <div class="card-grid cols-4">
+          <div class="info-card">
+            <span class="ic-num">A</span>
+            <h4>课程语料 RAG 链路</h4>
+            <p>纯 Java 解析 DOCX / PDF，500 字句边界分块，BGE-M3 向量化，余弦 Top-5 阈值 0.3 与多级降级。</p>
+          </div>
+          <div class="info-card">
+            <span class="ic-num">B</span>
+            <h4>章节约束并行出题</h4>
+            <p>已学章节范围校验，四题型 7/3/3/2 并行，单飞合并与 24 小时两级缓存，生成结果自动绑定知识点。</p>
+          </div>
+          <div class="info-card">
+            <span class="ic-num">C</span>
+            <h4>轻量知识追踪</h4>
+            <p>内容指纹 qid 关联动态题目与知识点，BKT 观测 / 学习两步更新，交卷快照与薄弱点优先排序。</p>
+          </div>
+          <div class="info-card">
+            <span class="ic-num">D</span>
+            <h4>可降级的工程底座</h4>
+            <p>Redis → JVM 缓存与限流降级、20/s + 10/min 双限流、WebSocket 心跳重连、AI Agent 工具白名单与二次确认。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 01 绪论与系统概览 ================= -->
+      <section class="paper-section" id="overview">
+        <div class="sec-eyebrow">CHAPTER 01 · SYSTEM OVERVIEW</div>
+        <h2>01 绪论与系统概览</h2>
+
+        <h3>1.1 背景与问题</h3>
+        <p class="lead">
+          职业教育强调「做中学、学中做」，课程内容与岗位技能紧密耦合。广西在推进现代职业教育体系建设的过程中，持续强调职业教育与产业需求的对接以及数字化教学能力的提升<sup class="cite"><a href="#ref-18">[18]</a><a href="#ref-19">[19]</a></sup>。与此同时，生成式人工智能进入教育场景，为个性化辅导、自动出题与学情分析提供了新的可能，但其幻觉、超纲与不可控问题也受到广泛关注<sup class="cite"><a href="#ref-14">[14]</a><a href="#ref-15">[15]</a><a href="#ref-16">[16]</a><a href="#ref-17">[17]</a></sup>。
+        </p>
+        <p>
+          在真实的中职与高职课堂中，矛盾往往集中在三处：其一，教师的重复答疑量大，而通用大模型并不了解某门课程当前章节的教材表述，直接回答容易「答得流畅但不对题」，甚至产生事实性幻觉<sup class="cite"><a href="#ref-6">[6]</a></sup>；其二，统一布置的练习难以匹配每位学生的学习进度，讲过的题不会做、没讲过的题超纲做不了；其三，答题记录大多停留在分数层面，缺少「哪个知识点掌握了、哪个还薄弱」的可解释度量。
+        </p>
+        <p>
+          「智学职达」试图把这三件事放进同一个技术闭环：用课程资料做检索增强，让回答可追溯；用已学章节与四类题型做范围可控的出题，让练习不过界；用知识点粒度的贝叶斯知识追踪，把每次作答沉淀为可解释的掌握概率，并反过来决定下一次练习的顺序。
+        </p>
+
+        <h3>1.2 设计原则</h3>
+        <div class="card-grid cols-4">
+          <div class="info-card">
+            <div class="ic-kicker">Boundary</div>
+            <h4>边界可控</h4>
+            <p>答疑只回答本课程内容；出题只读取已学且启用的章节，提示词明确「仅基于以下章节内容出题，不要超纲」。</p>
+          </div>
+          <div class="info-card">
+            <div class="ic-kicker">Resilience</div>
+            <h4>降级可用</h4>
+            <p>Redis、Embedding、大模型任一依赖异常时，主流程仍能给出可预期的结果，而不是整页报错。</p>
+          </div>
+          <div class="info-card">
+            <div class="ic-kicker">Concurrency</div>
+            <h4>并发友好</h4>
+            <p>出题异步化、四题型并行、同指纹请求单飞合并、结果两级缓存，避免大模型调用阻塞请求线程。</p>
+          </div>
+          <div class="info-card">
+            <div class="ic-kicker">Interpretability</div>
+            <h4>可解释可追踪</h4>
+            <p>知识追踪选用参数透明的 BKT，掌握概率、观测更新与学习增量都能在界面与教师端曲线上解释。</p>
+          </div>
+        </div>
+
+        <h3>1.3 系统总体架构</h3>
+        <p>
+          系统分为五个层次：<strong>客户端</strong>（Android 学生端、React 管理端、官网静态站点）、<strong>接入层</strong>（Nginx 负责 TLS、静态资源与反向代理）、<strong>应用层</strong>（Spring Boot 后端，内含认证鉴权、RAG 答疑、自适应出题、BKT 知识追踪、管理端 AI Agent、自动排课与在线考试等模块）、<strong>数据层</strong>（MySQL 8 持久化与 Redis 7 缓存 / 限流）以及 <strong>AI 能力层</strong>（本地 BGE-M3 向量服务、DeepSeek 对话补全、RapidOCR 作息表识别）。下图来自代码仓库的真实实现，每个组件节点均标注了来源文件，可在图内缩放、聚焦与切换主题。
+        </p>
+
+        <figure class="diagram-card" id="fig-arch">
+          <figcaption class="diagram-head">
+            <div class="dh-title">
+              <span class="viz-kicker">图 1 · ARCHITECTURE · 仓库代码生成</span>
+              <h3>智学职达系统总体架构</h3>
+            </div>
+            <div class="diagram-actions">
+              <span class="diagram-hint">缩放 · 拖拽 · 节点溯源 · Live / Still</span>
+              <button class="btn-mini" type="button" data-expand>放大阅读</button>
+              <a class="btn-mini" href="paper/diagrams/system-architecture.html" target="_blank" rel="noopener">全屏打开 ↗</a>
+            </div>
+          </figcaption>
+          <div class="diagram-frame" style="--dh: 660px">
+            <iframe src="paper/diagrams/system-architecture.html" title="智学职达系统总体架构交互图" loading="lazy"></iframe>
+          </div>
+          <div class="diagram-foot"><b>读图：</b>客户端经 HTTPS / WSS 接入 Nginx，再由 /api、/ws 反向代理到 Spring Boot；后端向下访问 MySQL、Redis 与三类 AI 服务。Redis 不可用时自动回退 JVM 本地缓存与限流器；Embedding 不可用时答疑退回关键词检索。</div>
+        </figure>
+
+        <p>
+          一次典型学习请求的路径是：学生端调用 <code class="inline-code">/api/quiz/generate</code> 后立即获得 <code class="inline-code">taskId</code>，后台线程池在已学章节的正文上执行检索与并行出题，结果写入 Redis 与 MySQL 的题库缓存；客户端每 2 秒轮询一次结果。课程群聊中若消息包含 <code class="inline-code">@AI</code>，后端先写入学生消息，再把检索到的课程片段拼进系统提示词交给大模型，AI 回复以 <code class="inline-code">chat_update</code> 事件经 WebSocket 推送给对应学生或全班。
+        </p>
+
+        <h3>1.4 技术栈与部署形态</h3>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 1</b>　系统分层技术栈与职责</div>
+          <table class="data-table">
+            <thead>
+              <tr><th style="width:13%">层次</th><th style="width:40%">关键技术</th><th>在本项目中的职责</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>学生端</td><td>Android 原生（Java）、Retrofit / OkHttp、Markwon + KaTeX<sup class="cite"><a href="#ref-23">[23]</a></sup></td><td>章节学习、AI 刷题、答题报告、课程群聊、课表；WebSocket 接收推送，Markdown 与 LaTeX 渲染</td></tr>
+              <tr><td>管理端</td><td>React 18 + TypeScript + Vite、Radix UI、Recharts<sup class="cite"><a href="#ref-25">[25]</a></sup></td><td>课程与章节、题库预生成、排课调课、考试作业、学情统计与 AI 助手</td></tr>
+              <tr><td>后端</td><td>Java 17、Spring Boot 3.2、MyBatis-Plus、Spring Security + JWT<sup class="cite"><a href="#ref-20">[20]</a></sup></td><td>REST 接口、WebSocket 服务、异步线程池、定时任务、限流与降级</td></tr>
+              <tr><td>数据层</td><td>MySQL 8.0、Redis 7<sup class="cite"><a href="#ref-21">[21]</a><a href="#ref-22">[22]</a></sup></td><td>66 张业务表；向量 JSON、题库缓存、掌握度与快照；Redis 承担缓存、分布式限流与幂等</td></tr>
+              <tr><td>AI 能力</td><td>FastAPI + sentence-transformers（BGE-M3）、DeepSeek 对话补全、RapidOCR<sup class="cite"><a href="#ref-4">[4]</a><a href="#ref-8">[8]</a><a href="#ref-24">[24]</a></sup></td><td>1024 维文本向量化；出题、判分、答疑与 AI Agent；作息表图片文字识别</td></tr>
+              <tr><td>部署</td><td>Docker Compose、Nginx（TLS）</td><td>编排 mysql、redis、backend、nginx、embedding、ocr 六个服务；统一反向代理与静态站点托管</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          本地开发时，后端可按配置自动拉起 Embedding（8000）、OCR（8100）与官网静态服务；容器部署时通过环境变量关闭自启动，改为 Compose 服务互相访问（如 <code class="inline-code">http://embedding:8000/embeddings</code>）。数据库敏感配置（<code class="inline-code">JWT_SECRET</code>、<code class="inline-code">DEEPSEEK_API_KEY</code> 等）全部通过环境变量注入，仓库不内置默认密钥。
+        </p>
+      </section>
+
+      <!-- ================= 02 相关技术基础 ================= -->
+      <section class="paper-section" id="tech">
+        <div class="sec-eyebrow">CHAPTER 02 · FOUNDATIONS</div>
+        <h2>02 相关技术基础</h2>
+
+        <h3>2.1 检索增强生成（RAG）</h3>
+        <p>
+          RAG 由 Lewis 等人提出<sup class="cite"><a href="#ref-1">[1]</a></sup>，其核心思想是把「参数化记忆」与「非参数化检索」结合：生成模型不再仅依赖训练时固化的权重，而是在推理前从外部语料中检索相关片段，连同问题一起送入上下文。综述性工作把 RAG 的一般流程归纳为索引、检索与生成三个阶段，并讨论了分块、嵌入、重排与上下文压缩等优化方向<sup class="cite"><a href="#ref-2">[2]</a><a href="#ref-3">[3]</a></sup>。
+        </p>
+        <p>
+          对课程场景而言，RAG 的价值有三点：<strong>知识更新不需要重新训练模型</strong>，教师上传新的章节资料即可生效；<strong>回答有上下文依据</strong>，可把检索到的教材片段直接放入提示词，减少模型自由发挥导致的事实性幻觉<sup class="cite"><a href="#ref-6">[6]</a></sup>；<strong>范围可约束</strong>，系统提示词可以明确要求「只回答本课程内容、拒绝无关问题」，把助教限制在课程边界内。
+        </p>
+
+        <h3>2.2 BGE-M3 与向量检索</h3>
+        <p>
+          BGE-M3 是面向多语言、多功能与多粒度检索的嵌入模型<sup class="cite"><a href="#ref-4">[4]</a></sup>，同时支持稠密向量、稀疏权重与多向量表示。本项目仅使用其稠密向量输出：由 sentence-transformers 以 <code class="inline-code">normalize_embeddings=True</code> 编码，得到 1024 维单位向量，再以 Flask 风格的 FastAPI 接口对外提供 <code class="inline-code">/embeddings</code><sup class="cite"><a href="#ref-24">[24]</a></sup>。由于向量已做 L2 归一化，向量点积与余弦相似度等价；后端仍保留通用余弦实现，用于兼容任意来源向量，并按式（1）度量问题与文本块的语义接近程度。
+        </p>
+        <div class="formula" id="eq-1">
+          <div class="math">cos(<i>q</i>, <i>d</i>) = <span class="frac"><span class="up"><i>q</i> · <i>d</i></span><span class="dn">‖<i>q</i>‖ · ‖<i>d</i>‖</span></span> = <span class="frac"><span class="up">Σ<sub>i</sub> <i>q<sub>i</sub>d<sub>i</sub></i></span><span class="dn">√(Σ<sub>i</sub> <i>q<sub>i</sub></i><sup>2</sup>) · √(Σ<sub>i</sub> <i>d<sub>i</sub></i><sup>2</sup>)</span></span></div>
+          <div class="eq-no">（1）</div>
+        </div>
+        <p>
+          在系统里，阈值 0.3 被用作「是否相关」的最低门槛：只有排序靠前的 Top-5 片段且余弦分数大于 0.3 才进入提示词，从而避免把无关段落硬塞给模型。这一阈值是工程经验值，后文 03 与 07 章会结合实验与局限继续讨论。
+        </p>
+
+        <h3>2.3 大语言模型与结构化生成</h3>
+        <p>
+          大语言模型具备较强的知识组织与文本生成能力<sup class="cite"><a href="#ref-7">[7]</a></sup>，DeepSeek-V3 技术报告也展示了其在通用任务上的竞争力<sup class="cite"><a href="#ref-8">[8]</a></sup>。本项目通过 DeepSeek 的 <code class="inline-code">chat/completions</code> 对话补全接口调用模型，并在工程中面对一个典型问题：<strong>题目与评分必须是机器可解析的结构化数据</strong>。
+        </p>
+        <p>
+          为此，系统在两类调用上使用不同的约束策略：出题提示词要求「只输出纯 JSON 数组，不要解释，不要 Markdown 代码块」，给出字段示例，并在解析端容忍 <code class="inline-code">```json</code> 围栏、缺失闭合方括号等常见格式抖动；管理端 AI Agent 则开启 <code class="inline-code">response_format: {"type":"json_object"}</code>，要求每轮只输出一个 JSON 对象，解析失败时带明确纠正指令重试一次。这些措施不能完全消灭格式错误，但把截断与包装噪声收敛到可恢复范围内。
+        </p>
+
+        <h3>2.4 贝叶斯知识追踪（BKT）</h3>
+        <p>
+          BKT 由 Corbett 与 Anderson 于 1995 年提出<sup class="cite"><a href="#ref-9">[9]</a></sup>，用隐马尔可夫式的二元潜变量刻画学习者对某个知识点的掌握状态，包含初始掌握概率 <i>P</i>(<i>L</i><sub>0</sub>)、学习转移概率 <i>T</i>、猜测概率 <i>G</i> 与失误概率 <i>S</i> 四个参数。此后深度知识追踪（DKT）<sup class="cite"><a href="#ref-10">[10]</a></sup>与一系列综述<sup class="cite"><a href="#ref-11">[11]</a><a href="#ref-12">[12]</a><a href="#ref-13">[13]</a></sup>把知识追踪扩展到循环网络与注意力模型，但深度模型通常需要较长的作答序列与更大的训练数据。
+        </p>
+        <p>
+          本系统的题目由大模型动态生成，知识点标注来自题目的 <code class="inline-code">knowledge</code> 字段，单个学生—知识点维度上的历史作答往往还很稀疏。选择 BKT 的原因正在于此：参数固定且透明、无需训练、可在交卷时即时更新，且每个知识点的掌握概率与变化快照都能直接展示给教师与学生，便于解释「为什么下一次先练这个知识点」。后文 05 章给出参数取值与完整推演。
+        </p>
+
+        <h3>2.5 工程选型与权衡</h3>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 2</b>　关键技术的选型与权衡</div>
+          <table class="data-table">
+            <thead><tr><th style="width:18%">需求</th><th style="width:27%">选型</th><th>主要权衡</th></tr></thead>
+            <tbody>
+              <tr><td>本地语义向量化</td><td>FastAPI + BGE-M3（本地 CPU 推理）</td><td>课程资料不出校、离线可用；代价是 CPU 推理速度有限，因此限制批大小与上下文长度</td></tr>
+              <tr><td>出题缓存与共享</td><td>Redis 24 小时 + MySQL <code class="inline-code">question_bank</code></td><td>多实例共享、可回源持久化；Redis 故障时自动降级 JVM 本地缓存</td></tr>
+              <tr><td>知识追踪</td><td>BKT（四参数）</td><td>可解释、小样本友好、即时更新；表达能力弱于 DKT，但当前数据规模更适合轻量模型</td></tr>
+              <tr><td>实时推送</td><td>WebSocket（<code class="inline-code">/ws/schedule</code>）+ 心跳重连</td><td>课表、群聊更新即时到达；需处理重复连接、推送去重与断线重连</td></tr>
+              <tr><td>登录与权限</td><td>JWT + <code class="inline-code">user.current_token</code> + RBAC</td><td>在无状态 JWT 上增加单设备登录校验，旧令牌可被新登录即时覆盖</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          框架层面，Spring Boot 3.2 提供依赖注入、自动配置与安全过滤器链<sup class="cite"><a href="#ref-20">[20]</a></sup>；MySQL 8 存储关系型业务数据与 JSON 字段<sup class="cite"><a href="#ref-21">[21]</a></sup>；Redis 7 提供缓存、Lua 原子计数与幂等支撑<sup class="cite"><a href="#ref-22">[22]</a></sup>；Android 平台以原生方式保障 WebSocket 与 Markdown 渲染体验<sup class="cite"><a href="#ref-23">[23]</a></sup>；管理端使用 React 18 构建交互式后台<sup class="cite"><a href="#ref-25">[25]</a></sup>。
+        </p>
+      </section>
+
+      <!-- ================= 03 智能答疑 ================= -->
+      <section class="paper-section" id="rag">
+        <div class="sec-eyebrow">CHAPTER 03 · RAG TUTORING PIPELINE</div>
+        <h2>03 智能答疑模块：从课程资料到可信回答</h2>
+        <p class="lead">
+          智能答疑链路要解决两个方向的问题：课程资料如何变成可检索的向量知识库，以及学生的一次提问如何变成有课程依据的回答。下面按数据流顺序拆解每一个环节的参数、代码结构与异常路径。
+        </p>
+
+        <h3>3.1 链路总览</h3>
+        <p>
+          整条链路可分为「入库」与「问答」两条支路：教师上传的课程资料或维护的课时正文，经文本解析、约 500 字分块与 BGE-M3 向量化后写入 <code class="inline-code">document_vector</code>；学生提问时，问题文本同样经 BGE-M3 编码，与同课程分块的向量逐一计算余弦相似度，过滤并排序后取 Top-5 片段，注入课程助教系统提示词，由 DeepSeek 生成回答并落库为 <code class="inline-code">ai</code> 角色消息。任一环节异常，都会进入对应的降级分支。
+        </p>
+
+        <figure class="diagram-card" id="fig-rag">
+          <figcaption class="diagram-head">
+            <div class="dh-title">
+              <span class="viz-kicker">图 2 · DATAFLOW · RAG 数据流</span>
+              <h3>RAG 课程资料检索增强链路</h3>
+            </div>
+            <div class="diagram-actions">
+              <span class="diagram-hint">节点可溯源至源码行号</span>
+              <button class="btn-mini" type="button" data-expand>放大阅读</button>
+              <a class="btn-mini" href="paper/diagrams/rag-pipeline.html" target="_blank" rel="noopener">全屏打开 ↗</a>
+            </div>
+          </figcaption>
+          <div class="diagram-frame" style="--dh: 640px">
+            <iframe src="paper/diagrams/rag-pipeline.html" title="RAG 课程资料检索增强链路交互图" loading="lazy"></iframe>
+          </div>
+          <div class="diagram-foot"><b>读图：</b>左侧为资料入库并写入 <code>document_vector</code>，中段为检索与阈值过滤，右侧为 Prompt 注入与生成回复；虚线表示异常降级路径（无结果 / 异常时进入关键词或课时正文）。</div>
+        </figure>
+
+        <h3>3.2 课程资料的文本解析</h3>
+        <p>
+          资料入口 <code class="inline-code">POST /api/chat/upload</code> 接收课程文件后，<code class="inline-code">RagService.uploadAndAnalyze</code> 先把文件写入临时目录，再按扩展名分派解析器：<strong>DOCX</strong> 直接以 <code class="inline-code">ZipInputStream</code> 读取 <code class="inline-code">word/document.xml</code>，按 <code class="inline-code">&lt;w:t&gt;</code> 标签切分并拼出文本；<strong>PDF</strong> 以字节流定位 <code class="inline-code">BT…ET</code> 文本块，提取 <code class="inline-code">Tj</code> 绘制指令括号内的字符串；<strong>TXT / MD</strong> 直接按 UTF-8 读取。该实现不依赖 POI 或 PDFBox，镜像体积小、离线可用，代价是对复杂版式与扫描件的覆盖有限——遇到旧版 DOC 或扫描 PDF 时，建议先转换为 DOCX / 文本版或走 OCR 后再上传。
+        </p>
+        <p>
+          提取结果为空时接口直接返回提示而不写入空块；提取成功后按课程名建立写入记录。实体 <code class="inline-code">document_vector</code> 的字段为：<code class="inline-code">course_name</code>、<code class="inline-code">chapter_id</code>（可空，空表示课程级文档）、<code class="inline-code">doc_name</code>、<code class="inline-code">content_chunk</code>、<code class="inline-code">embedding</code>（JSON 数组）与创建时间。
+        </p>
+
+        <h3>3.3 约 500 字的句边界分块</h3>
+        <p>
+          分块长度直接影响检索粒度：块太长会稀释语义、增加上下文占用；块太短又会丢失上下文。系统采用 <code class="inline-code">maxLen = 500</code> 的滑动窗口，并在窗口末尾 100 个字符内优先回退到句号 <code class="inline-code">。</code>，其次回退到换行符 <code class="inline-code">\n</code>，尽量不在句子中间截断。
+        </p>
+        <div class="code-block">
+          <div class="code-head"><span>代码 1 · RagService.splitText</span><span>Java · 句边界分块</span></div>
+<pre><code>private List&lt;String&gt; splitText(String text, int maxLen) {
+    List&lt;String&gt; chunks = new ArrayList&lt;&gt;();
+    if (text == null || text.isEmpty()) return chunks;
+    int start = 0;
+    while (start &lt; text.length()) {
+        int end = Math.min(start + maxLen, text.length());
+        // 尽量在句子边界处断开
+        if (end &lt; text.length()) {
+            int breakPoint = text.lastIndexOf('。', end);
+            if (breakPoint &gt; start &amp;&amp; breakPoint &gt; end - 100) end = breakPoint + 1;
+            else {
+                breakPoint = text.lastIndexOf('\n', end);
+                if (breakPoint &gt; start &amp;&amp; breakPoint &gt; end - 100) end = breakPoint;
+            }
+        }
+        chunks.add(text.substring(start, end));
+        start = end;
+    }
+    return chunks;
+}</code></pre>
+        </div>
+        <p>
+          每个分块随后作为独立记录写入 <code class="inline-code">document_vector</code>，并保留文档名以便溯源。值得注意的是，出题场景按 <code class="inline-code">chapter_id</code> 读取分块，因此要让章节级检索生效，资料入库时应把分块关联到对应章节；仅关联到课程名的文档可用于课程级答疑。
+        </p>
+
+        <h3>3.4 BGE-M3 向量化与存储</h3>
+        <p>
+          向量化由 <code class="inline-code">EmbeddingService</code> 完成：它向 <code class="inline-code">POST /embeddings</code> 发送 <code class="inline-code">{"model":"bge-m3","input":...}</code>，单次请求最多 25 条文本；批量大于 25 时分批顺序调用，任一批失败则以 <code class="inline-code">null</code> 占位而不阻断其余块入库。OkHttp 客户端连接超时 30 秒、读超时 180 秒、写超时 60 秒，为 CPU 推理留出余量。Python 侧在启动时按环境变量或本地 <code class="inline-code">models/bge-m3</code> 加载模型，自动检测 CUDA，否则使用 CPU，并在 <code class="inline-code">model.encode</code> 时开启归一化。
+        </p>
+        <p>
+          向量在 MySQL 中以 JSON 字符串存入 <code class="inline-code">embedding mediumtext</code> 字段（单个 1024 维向量约数十 KB 文本）。检索时后端反序列化为 <code class="inline-code">float[]</code> 并计算余弦相似度，实现如下：
+        </p>
+        <div class="code-block">
+          <div class="code-head"><span>代码 2 · RagService.cosineSimilarity</span><span>Java · 余弦相似度</span></div>
+<pre><code>public static double cosineSimilarity(float[] a, float[] b) {
+    if (a == null || b == null || a.length != b.length) return 0;
+    double dot = 0, normA = 0, normB = 0;
+    for (int i = 0; i &lt; a.length; i++) {
+        dot += (double) a[i] * b[i];
+        normA += (double) a[i] * a[i];
+        normB += (double) b[i] * b[i];
+    }
+    double denominator = Math.sqrt(normA) * Math.sqrt(normB);
+    return denominator == 0 ? 0 : dot / denominator;
+}</code></pre>
+        </div>
+
+        <h3>3.5 检索策略与多级降级</h3>
+        <p>
+          系统针对两种使用场景采用不同的检索策略，但共享同一套向量与余弦计算：
+        </p>
+        <ul>
+          <li><b>答疑检索（<code class="inline-code">retrieveContext</code>）</b>：把问题编码为查询向量，通过 <code class="inline-code">findByCourseWithEmbedding</code> 加载该课程全部带向量的分块，逐块计算余弦相似度并按分数降序排序，取前 5 条且 <code class="inline-code">score &gt; 0.3</code> 的片段，拼接为「参考1、参考2…」格式的上下文。</li>
+          <li><b>出题检索（<code class="inline-code">retrieveByChapters</code>）</b>：按章节 ID 列表查询 <code class="inline-code">document_vector</code>。当分块数不超过 8 时全部拼接；超过 8 时用科目名作为查询向量，在候选块中做相似度 Top-8；返回文本先截断到 8000 字，再在组装出题上下文时连同章节目录截断到 4000 字。</li>
+        </ul>
+        <p>
+          为了不在依赖异常时整体失效，链路设计了逐级降级：
+        </p>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 3</b>　智能答疑与出题检索的降级层级</div>
+          <table class="data-table">
+            <thead><tr><th style="width:11%">层级</th><th style="width:25%">触发条件</th><th>处理方式</th></tr></thead>
+            <tbody>
+              <tr><td>L1 向量检索</td><td>Embedding 服务正常且课程存在带向量分块</td><td>余弦相似度排序取 Top-5（分值 &gt; 0.3）；出题按章节读取并取 Top-8 或全部拼接</td></tr>
+              <tr><td>L2 关键词回退</td><td>问题向量化返回空、课程<strong>尚无带向量分块</strong>但存在旧文本块</td><td>按问题前 10 个字符在 <code class="inline-code">content_chunk</code> 中做包含匹配；无命中则取前 3 条（最多 5 条）</td></tr>
+              <tr><td>L3 课时正文 / 空上下文</td><td>出题章节没有任何向量分块；或答疑向量与关键词均无结果</td><td>出题直接读取 <code class="inline-code">course_lesson.content</code> 非空正文；答疑返回空上下文，仍按课程助教的边界规则作答</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout">
+          <b>实现细节：</b>如果课程已有带向量的分块但全部低于 0.3 阈值，<code class="inline-code">retrieveContext</code> 会返回空字符串而不是继续做关键词匹配——此时「没有相关材料」本身就是一个有效结论，避免把低相关片段误当依据。所有降级路径都有异常捕获，检索失败不会让答疑或出题接口直接报错。
+        </div>
+
+        <h3>3.6 群聊 @AI 触发与回答生成</h3>
+        <p>
+          课程群聊是答疑的交互入口。消息发送接口先根据课程名或课程 ID 解析房间（房间唯一键为 <code class="inline-code">course_id</code>，避免同名课程串号），保存学生消息；当消息内容包含 <code class="inline-code">@AI</code> 或 <code class="inline-code">@ai</code> 时，截取问题文本，调用 <code class="inline-code">ragService.retrieveContext(courseName, question)</code> 获取参考材料，再交给 <code class="inline-code">llmService.chat(systemPrompt, question)</code> 生成回答，并以 <code class="inline-code">senderRole = "ai"</code> 落库。系统提示词由 <code class="inline-code">buildSystemPrompt</code> 生成，关键规则包括：
+        </p>
+        <div class="code-block">
+          <div class="code-head"><span>代码 3 · ChatController.buildSystemPrompt（节选）</span><span>Java · 课程助教约束</span></div>
+<pre><code>sb.append("你是《").append(courseName).append("》课程的智能助教。严格遵守以下规则：\n");
+sb.append("1. 只回答与《").append(courseName).append("》课程直接相关的内容，拒绝无关问题。\n");
+sb.append("3. 不要使用Markdown格式（如**加粗**、#标题），用纯文本输出。\n");
+sb.append("3.1 数学公式必须使用 LaTeX 语法，且无论行内还是独立公式一律用 $$...$$ 包裹……\n");
+if (!ragContext.isEmpty()) {
+    sb.append("\n\n参考材料：\n").append(ragContext);
+}</code></pre>
+        </div>
+        <p>
+          回答生成后，接口通过 WebSocket 推送 <code class="inline-code">chat_update</code>：若消息带有 <code class="inline-code">@</code> 提及，只推给被提及的学生；否则推给该课程的全部学生。消息可见性同样按角色控制：排课通知只对对应学生可见，<code class="inline-code">@某人</code> 的消息只给被提及者，学生公聊对全班可见，AI 与系统消息默认可见。Android 端使用 Markwon 渲染 Markdown、KaTeX 渲染 LaTeX 公式，并以打字机效果呈现回复。相同的检索能力也被复用于「智学助手」与考试内容生成等场景。
+        </p>
+
+        <h3>3.7 检索对比实验</h3>
+        <p>
+          为验证语义检索相对字面匹配的收益，选取《传感器技术应用》的 6 个章节共 18 个分块作为知识库，构造 18 条贴近学生口语表达的查询，并标注每条查询应命中的分块与章节。对比方法为：<strong>BGE-M3 语义检索</strong>（1024 维归一化向量 + 余弦排序）与<strong>字符二元组词频基线</strong>（中文按相邻二字切分后统计词频匹配）。评价指标包括分块级 Hit@1 / Hit@3 / Hit@5、章节级 Hit@1 / Hit@3，以及考虑首次命中位置的 MRR（Mean Reciprocal Rank）。
+        </p>
+        <div class="viz-card" id="ragEval">
+          <div class="viz-head">
+            <div>
+              <span class="viz-kicker">图 7 · RETRIEVAL EVALUATION · 实验 1</span>
+              <h3>BGE-M3 语义检索对比字符二元组词频基线</h3>
+            </div>
+            <p class="viz-note">样本：《传感器技术应用》6 章 · 18 个分块 · 18 条口语化查询</p>
+          </div>
+          <div class="bar-chart" id="ragChart" role="img" aria-label="BGE-M3 与字符二元组基线在分块级与章节级召回率上的对比条形图"></div>
+          <div class="chart-legend">
+            <span class="legend-item"><i class="swatch bge"></i>BGE-M3 语义检索（1024 维余弦排序）</span>
+            <span class="legend-item"><i class="swatch base"></i>字符二元组词频基线</span>
+          </div>
+          <div class="kpi-row" style="grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px;">
+            <div class="kpi"><b class="cyan">0.956</b><span>BGE-M3 MRR（基线 0.719）</span></div>
+            <div class="kpi"><b class="cyan">100%</b><span>BGE-M3 分块 Hit@5（基线 94.4%）</span></div>
+          </div>
+          <p class="viz-caveat">实验说明：检索评测只针对一门课程的 18 个分块与 18 条查询，属于受控小样本对比，不代表全学科泛化效果；Hit@k 表示正确分块出现在前 k 名的查询占比，MRR 为首条正确分块排名倒数的平均值（按前 5 名计算）。基线仅反映「词面重合」的下界能力，并非最强稀疏检索方案。</p>
+        </div>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 4</b>　两种检索方法的指标对比（数据来自项目检索评测脚本）</div>
+          <table class="data-table">
+            <thead><tr><th>方法</th><th class="num">分块 Hit@1</th><th class="num">分块 Hit@3</th><th class="num">分块 Hit@5</th><th class="num">MRR</th><th class="num">章节 Hit@1</th><th class="num">章节 Hit@3</th></tr></thead>
+            <tbody>
+              <tr><td><strong>BGE-M3 语义检索</strong></td><td class="num hl">94.4%</td><td class="num">94.4%</td><td class="num">100.0%</td><td class="num hl">0.956</td><td class="num">94.4%</td><td class="num">100.0%</td></tr>
+              <tr><td>字符二元组词频基线</td><td class="num">61.1%</td><td class="num">83.3%</td><td class="num">94.4%</td><td class="num">0.719</td><td class="num">83.3%</td><td class="num">88.9%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          从结果看，两类方法在 Hit@5 上都能达到 90% 以上，说明候选集较小时词面匹配仍有兜底能力；但在 Hit@1 上 BGE-M3 领先 33.3 个百分点，MRR 从 0.719 提升到 0.956，差距主要来自学生口语化表述与教材书面用语之间的「同义不同词」——例如用生活化说法描述传感器原理时，字面二元组很难重合，而稠密向量仍能落在同一语义簇。章节级 Hit@3 达到 100%，意味着即使分块排名有偏差，检索结果也基本不会把问题带到错误章节。
+        </p>
+
+        <h3>3.8 设计边界</h3>
+        <p>
+          当前向量检索在应用层逐块计算余弦，复杂度随课程分块数线性增长；对本项目单门课程几十到几百个分块的规模而言延迟可接受，但资料规模继续扩大时应引入近似最近邻索引（如 FAISS / Milvus）。目前也尚未加入 BM25 混合召回、交叉编码器重排、查询改写与生成忠实度自动评测，这些是第 07 章讨论的改进方向。
+        </p>
+
+        <div class="key-points">
+          <div class="kp-title">本章要点 · KEY TAKEAWAYS</div>
+          <ul>
+            <li><strong>入库：</strong>纯 Java 解析 DOCX / PDF，约 500 字按句号、换行边界分块，由 BGE-M3 输出 1024 维归一化向量写入 <code class="inline-code">document_vector</code>。</li>
+            <li><strong>检索：</strong>余弦相似度降序取 Top-5 且分数大于 0.3；无向量数据时回退关键词匹配，出题场景回退课时正文。</li>
+            <li><strong>实测：</strong>18 条口语化查询上 BGE-M3 分块 Hit@1 94.4%、MRR 0.956，均高于字符二元组词频基线的 61.1% 与 0.719。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ================= 04 自适应出题 ================= -->
+      <section class="paper-section" id="quiz">
+        <div class="sec-eyebrow">CHAPTER 04 · ADAPTIVE QUIZ ENGINE</div>
+        <h2>04 自适应出题引擎</h2>
+        <p class="lead">
+          自适应出题要同时满足四个条件：只考已学内容、题型分布稳定、并发请求下不重复调用大模型、交卷后能给出可解释的判分与知识点反馈。下面从章节范围、提示词、异步链路、并行与缓存、判分、难度调整依次展开。
+        </p>
+
+        <h3>4.1 章节范围与难度读取</h3>
+        <p>
+          学生点击「开始刷题」时，后端先读取其当前难度档位（<code class="inline-code">user_course_difficulty.difficulty</code>，无记录默认 1 档），再查询已完成学习的章节：
+        </p>
+        <div class="code-block">
+          <div class="code-head"><span>代码 4 · 已学章节查询（QuizController.doGenerate）</span><span>SQL · 仅保留仍启用且未删除的章节</span></div>
+<pre><code>SELECT DISTINCT p.chapter_id FROM chapter_read_progress p
+JOIN course_chapter c ON c.id = p.chapter_id
+WHERE p.user_id = ? AND p.course_id = ? AND c.deleted = 0 AND c.status = 1
+ORDER BY p.chapter_id</code></pre>
+        </div>
+        <p>
+          如果结果为空且不是演示账号，任务直接以 <code class="inline-code">error</code> 结束并提示「请先学习章节内容再答题」。这一约束从源头保证题目不超出学习进度；同时，章节集合会作为快照写入 <code class="inline-code">quiz_session.chapter_scope</code>，便于事后追溯本次出题范围。演示账号使用本地 12 道固定单选题，不调用大模型，保证无网络环境下也能展示流程。
+        </p>
+
+        <h3>4.2 四题型结构与提示词设计</h3>
+        <p>
+          一套练习固定为 15 题，四个题型按表 5 的数量与格式并行生成，合并后统一重新编号为 1–15。
+        </p>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 5</b>　自适应练习的题型结构与判分方式</div>
+          <table class="data-table">
+            <thead><tr><th style="width:12%">题型</th><th style="width:9%">数量</th><th style="width:42%">模型输出要求</th><th>判分方式</th></tr></thead>
+            <tbody>
+              <tr><td>单选题</td><td class="num">7</td><td>4 个选项，正确选项末尾加 <code class="inline-code">*</code>；必须带 <code class="inline-code">knowledge</code> 知识点标注</td><td>去掉 <code class="inline-code">*</code> 与选项字母后忽略大小写比对</td></tr>
+              <tr><td>判断题</td><td class="num">3</td><td>选项为「正确 / 错误」，正确项末尾加 <code class="inline-code">*</code>；带 <code class="inline-code">knowledge</code></td><td>「正确→对、错误→错」归一化后比对</td></tr>
+              <tr><td>解析题</td><td class="num">3</td><td>题干 + 参考答案 <code class="inline-code">answer</code>；带 <code class="inline-code">knowledge</code></td><td>批量大模型语义判分；不计入 BKT</td></tr>
+              <tr><td>填空题</td><td class="num">2</td><td>题干 + 答案 <code class="inline-code">answer</code>；带 <code class="inline-code">knowledge</code></td><td>批量大模型语义判分，失败时字符二元组 Dice 兜底</td></tr>
+              <tr><td><strong>合计</strong></td><td class="num hl">15</td><td>只输出纯 JSON 数组，不附带解释文字或 Markdown 代码块</td><td>客观题规则判分，主观题语义判分</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          提示词包含四个关键约束。第一，<strong>难度分档描述</strong>：1 档「基础记忆，答案能直接在章节内容中找到」，2 档「理解应用，需要简单推理」，3 档「综合分析，需要跨知识点推理」。第二，<strong>范围与上下文</strong>：把已学章节的目录（第 n 章 名称）放在正文前，正文为经出题检索得到的章节内容，整体截断到 4000 字。第三，<strong>知识点字段</strong>：每题必须输出 <code class="inline-code">knowledge</code>（4–12 字），且同一知识点在不同题目中必须使用完全相同的名称——这是后续 BKT 能把多道题聚到同一知识点上的前提。第四，<strong>公式与函数图像</strong>：数学公式使用 LaTeX（行内 <code class="inline-code">$...$</code>、独立 <code class="inline-code">$$...$$</code>、分数 <code class="inline-code">\frac{}{}</code>），涉及函数图像的题目可附加 <code class="inline-code">graph</code> 表达式（如 <code class="inline-code">y=2*x+3</code>，要求显式写乘号 <code class="inline-code">*</code>），由前端解析绘图。
+        </p>
+        <div class="code-block">
+          <div class="code-head"><span>代码 5 · QuestionGenerationService.buildTypePrompt（节选）</span><span>Java · 结构化出题提示词</span></div>
+<pre><code>return String.format(
+    "请生成 %d 道%s题。\n" +
+    "科目：《%s》（%s类）\n" +
+    "难度：%s\n" +
+    "出题范围：仅基于以下章节内容出题，不要超纲：\n" +
+    "---\n%s\n---\n" +
+    "要求：\n%s\n" +
+    "- 每题必须额外输出 knowledge 字段：本题对应的知识点名称（4-12字）；同一知识点在不同题目中必须使用完全相同的名称\n" +
+    "- 涉及数学公式时必须使用 LaTeX 语法：行内公式用 $...$ 包裹（如 $x^2+1$），独立公式用 $$...$$ 包裹，分数用 \\frac{}{}……\n" +
+    "- 若题目涉及函数图像（一次函数、二次函数、三角函数等），可附加 graph 字段给前端画图……\n" +
+    "- 只输出纯JSON数组，不要解释，不要Markdown代码块。\n" +
+    "- 格式示例：%s",
+    count, type, subject, subjectType, difficultyDesc, safeContext, rule, schema);</code></pre>
+        </div>
+        <p>
+          解析端对模型输出做了容错：若以 <code class="inline-code">```</code> 开头则截取第一个 <code class="inline-code">[</code> 到最后一个 <code class="inline-code">]</code>；若数组缺少闭合方括号则补到最后一个 <code class="inline-code">}</code>；选项末尾的 <code class="inline-code">*</code> 被识别为正确答案标记并从展示选项中移除；<code class="inline-code">subject</code> 缺失时回退为本次出题科目，<code class="inline-code">knowledge</code> 与 <code class="inline-code">graph</code> 原样保留。
+        </p>
+
+        <h3>4.3 异步任务与客户端轮询</h3>
+        <p>
+          大模型生成耗时可达数十秒，若同步等待会占用 Tomcat 请求线程并在高并发时雪崩。系统因此把出题改为异步任务：<code class="inline-code">POST /api/quiz/generate</code> 校验参数后生成 <code class="inline-code">taskId</code>，把任务放入 <code class="inline-code">ConcurrentHashMap</code> 并提交到固定 20 线程的 <code class="inline-code">quizExecutor</code>，立即返回 <code class="inline-code">{ taskId }</code>；客户端每 2 秒调用 <code class="inline-code">GET /api/quiz/generate/result?taskId=…</code>，最多轮询 90 次（约 3 分钟）。任务状态为 <code class="inline-code">pending / done / error</code>，完成后结果保留 10 分钟，过期条目在下次提交时惰性清理。
+        </p>
+
+        <figure class="diagram-card" id="fig-quiz">
+          <figcaption class="diagram-head">
+            <div class="dh-title">
+              <span class="viz-kicker">图 3 · SEQUENCE · 异步出题时序</span>
+              <h3>自适应出题异步链路</h3>
+            </div>
+            <div class="diagram-actions">
+              <span class="diagram-hint">含缓存、单飞、并行与落库时序</span>
+              <button class="btn-mini" type="button" data-expand>放大阅读</button>
+              <a class="btn-mini" href="paper/diagrams/quiz-generation.html" target="_blank" rel="noopener">全屏打开 ↗</a>
+            </div>
+          </figcaption>
+          <div class="diagram-frame" style="--dh: 720px">
+            <iframe src="paper/diagrams/quiz-generation.html" title="自适应出题异步链路时序图" loading="lazy"></iframe>
+          </div>
+          <div class="diagram-foot"><b>读图：</b>先查缓存，未命中进入单飞合并；出题服务从章节正文构建上下文，把四个题型提交到 LLM 线程池并行生成，合并后写回 Redis 与 <code>question_bank</code>，客户端轮询取得最终题目。</div>
+        </figure>
+
+        <h3>4.4 四题型并行生成</h3>
+        <p>
+          <code class="inline-code">QuestionGenerationService</code> 维护三个守护线程池：4 线程的调度池负责推进单飞任务，16 线程的 LLM 池真正执行各题型生成，2 线程的预生成池用于按课程预热 1–3 档题库。核心并行逻辑如下：
+        </p>
+        <div class="code-block">
+          <div class="code-head"><span>代码 6 · QuestionGenerationService.generateParallel（节选）</span><span>Java · CompletableFuture 并行</span></div>
+<pre><code>Map&lt;String, Integer&gt; plan = new LinkedHashMap&lt;&gt;();
+plan.put("单选", 7);
+plan.put("判断", 3);
+plan.put("解析", 3);
+plan.put("填空", 2);
+
+List&lt;CompletableFuture&lt;List&lt;Map&lt;String, Object&gt;&gt;&gt;&gt; futures = new ArrayList&lt;&gt;();
+for (Map.Entry&lt;String, Integer&gt; entry : plan.entrySet()) {
+    final String type = entry.getKey();
+    final int count = entry.getValue();
+    futures.add(CompletableFuture.supplyAsync(
+            () -&gt; generateForType(subject, subjectType, type, count, difficulty, context), llmPool));
+}
+for (CompletableFuture&lt;List&lt;Map&lt;String, Object&gt;&gt;&gt; future : futures) {
+    try {
+        List&lt;Map&lt;String, Object&gt;&gt; part = future.get(3, TimeUnit.MINUTES);
+        if (part != null &amp;&amp; !part.isEmpty()) all.addAll(part);
+    } catch (Exception e) {
+        System.out.println("=== 并行题型生成超时/异常: " + e.getMessage());
+    }
+}</code></pre>
+        </div>
+        <p>
+          每个题型独立重试：<code class="inline-code">generateForType</code> 最多尝试 2 次，第一次解析为空或异常时再试一次；单题型等待上限 3 分钟，超时或失败只记录日志并跳过，其余题型的结果仍然返回，属于「部分成功可用」的容错设计。LLM 调用使用 <code class="inline-code">chatQueued</code>，通过全局限流器 <code class="inline-code">acquire()</code> 排队取令牌而非直接拒绝——在 20 次/秒的速率下平均等待约 50 ms，保证突发并发时请求排队而不是失败。
+        </p>
+
+        <h3>4.5 Singleflight 合并与两级缓存</h3>
+        <p>
+          同一门课、同一难度、同一组已学章节的学生会在相近时间点开出完全相同的题。系统用三层机制把重复调用压到一次：
+        </p>
+        <ol>
+          <li><b>参数指纹缓存键。</b>缓存键为课程、难度、科目、科目类型、排序后的章节列表、内容版本与提示词版本 <code class="inline-code">v2</code> 拼接后的 MD5。内容版本由 <code class="inline-code">course_chapter</code> 与 <code class="inline-code">course_lesson</code> 的最大更新时间拼成，任一章节或课时的内容被修改都会改变指纹，旧题库自动失效。</li>
+          <li><b>单飞合并。</b>进程内用 <code class="inline-code">ConcurrentHashMap&lt;String, CompletableFuture&lt;…&gt;&gt; inFlight</code> 记录进行中的任务，<code class="inline-code">putIfAbsent</code> 保证同一指纹只有一个「领跑者」真正生成，其余请求等待同一个 <code class="inline-code">CompletableFuture</code>；领跑者进入调度池后先二次检查题库（防止等待期间别的实例已生成），完成后在 <code class="inline-code">finally</code> 中移除。</li>
+          <li><b>两级缓存。</b><code class="inline-code">QuestionBankService</code> 先查 Redis（键前缀 <code class="inline-code">znxsgl:qbank:</code>，TTL 24 小时），未命中回源 MySQL <code class="inline-code">question_bank</code> 并回填 Redis；保存时同时写 Redis 与 MySQL（按唯一 <code class="inline-code">cache_key</code> upsert）。清除课程题库时删除数据库记录并按前缀清理缓存。</li>
+        </ol>
+        <div class="code-block">
+          <div class="code-head"><span>代码 7 · QuestionGenerationService.getOrGenerate（节选）</span><span>Java · 指纹 + 单飞</span></div>
+<pre><code>String cacheKey = md5(courseId + "|" + difficulty + "|" + subject + "|" + subjectType + "|" + sortedChapters
+        + "|" + contentVersion(courseId) + "|" + PROMPT_VERSION);
+
+List&lt;Map&lt;String, Object&gt;&gt; cached = bankService.get(cacheKey);
+if (cached != null &amp;&amp; !cached.isEmpty()) return cached;
+
+CompletableFuture&lt;List&lt;Map&lt;String, Object&gt;&gt;&gt; newFuture = new CompletableFuture&lt;&gt;();
+CompletableFuture&lt;List&lt;Map&lt;String, Object&gt;&gt;&gt; existing = inFlight.putIfAbsent(cacheKey, newFuture);
+CompletableFuture&lt;List&lt;Map&lt;String, Object&gt;&gt;&gt; future = existing != null ? existing : newFuture;
+// existing == null 的线程提交调度任务并在内部双检题库后生成，其余线程复用同一个 future
+return future.get(5, TimeUnit.MINUTES);</code></pre>
+        </div>
+        <p>
+          教师或管理员还可以调用 <code class="inline-code">POST /api/quiz/bank/prewarm</code> 异步预热某门课程的 1–3 档题库：预生成任务按章节 <code class="inline-code">status = 1</code> 且未删除的范围生成，已存在的缓存直接跳过。由于缓存键包含内容版本，资料更新后无需手动清理，下一次请求会自然重新生成。
+        </p>
+
+        <h3>4.6 判分：规则、语义与相似度兜底</h3>
+        <p>
+          交卷接口 <code class="inline-code">POST /api/quiz/evaluate</code> 首先校验会话归属，然后逐题保存 <code class="inline-code">quiz_answer</code>。客观题（单选、判断）走规则判分：去掉选项末尾的 <code class="inline-code">*</code>、去除 <code class="inline-code">A. / B.</code> 等选项前缀并 <code class="inline-code">trim</code>，判断题再将「正确 / 错误」归一为「对 / 错」，忽略大小写比较。未作答或选择「不会」分别记为跳过。每题耗时做 0–600 秒的截断，防止异常值污染统计。
+        </p>
+        <p>
+          解析题、简答题与填空题的答案表述不唯一，系统把它们收集成一批，用一次大模型调用做语义判分：提示词明确「参考答案仅供参考，只要关键要点或核心概念表达正确即判 true；只覆盖部分要点但无错误概念也判 true；出现概念错误或答非所问判 false」，要求输出 <code class="inline-code">[{"index":1,"correct":true}, …]</code>。若模型调用失败或某题未被判定，则回退到字符二元组 Dice 相似度：
+        </p>
+        <div class="formula">
+          <div class="math">Dice(<i>A</i>, <i>B</i>) = <span class="frac"><span class="up">2 × |<i>A</i> ∩ <i>B</i>|</span><span class="dn">|<i>A</i>| + |<i>B</i>|</span></span> &nbsp;≥&nbsp; 0.35</div>
+          <div class="eq-no">兜底阈值</div>
+        </div>
+        <p>
+          其中 <i>A</i>、<i>B</i> 分别为学生答案与参考答案去空白后的相邻字符二元组多重集合，<code class="inline-code">2.0 * overlap / total</code> 即 Dice 系数。系统还设置了<strong>低证据保护</strong>：若平均每题耗时不超过 1 秒，或正确率为 0 且跳过率不低于 50%，则跳过 AI 能力评估与难度调整，改按真实正确率折算一个上限 6 分的保守基线（专注耐力固定扣 1 分，跳过率超过 30% 时自律执行力再扣 1 分），并在结果标记 <code class="inline-code">lowEvidence = true</code>，避免「乱点几题」生成一份看似完整的能力报告。
+        </p>
+        <p>
+          交卷后还会基于错题生成解析：系统以「该用户错题所属最大会话 ID」作为缓存指纹，把分析结果存入 <code class="inline-code">wrong_analysis_cache</code>，错题未变化时直接返回缓存；单次分析最多截取 30 道错题，避免提示词过长；学生标记「已明白」或收藏题目后缓存失效。报告页进一步结合最近一次测评的薄弱点给出复习计划与推荐章节。
+        </p>
+
+        <h3>4.7 难度自适应：两轮同向的保守升降档</h3>
+        <p>
+          难度档位只有 1（基础）、2（中等）、3（进阶）。系统不希望一次偶然的满分或失误就改变档位，因此采用「连续两轮同向」策略：
+        </p>
+        <div class="diff-rules">
+          <div class="diff-levels">
+            <div class="diff-card">
+              <div class="dl-no">LEVEL 1 · 基础</div>
+              <b>概念记忆</b>
+              <span>答案能直接在章节内容中找到；面向刚完成章节学习的学生。</span>
+            </div>
+            <div class="diff-card">
+              <div class="dl-no">LEVEL 2 · 中等</div>
+              <b>理解应用</b>
+              <span>需要一步简单推理，连接概念与典型示例。</span>
+            </div>
+            <div class="diff-card">
+              <div class="dl-no">LEVEL 3 · 进阶</div>
+              <b>综合分析</b>
+              <span>跨知识点推理与迁移，适合高正确率且作答稳定的学生。</span>
+            </div>
+          </div>
+          <div class="diff-cond">
+            <div class="diff-box">
+              <b>↑ 升档条件（本轮与上一轮同时满足）</b>
+              <code>correctRate ≥ 80%</code> 且 <code>skipRate ≤ 10%</code> 且 <code>avgDur ≤ 60 s</code>，当前档位 &lt; 3 时 <code>current + 1</code>。
+            </div>
+            <div class="diff-box down">
+              <b>↓ 降档条件（本轮与上一轮同时满足）</b>
+              <code>correctRate ≤ 40%</code> 或 <code>skipRate ≥ 30%</code>，当前档位 &gt; 1 时 <code>current - 1</code>。
+            </div>
+          </div>
+          <p class="diff-note">低证据作答（作业过快或乱点）不触发难度调整；每次升降档写入 <code>user_course_difficulty</code>，下一次出题读取该档位。</p>
+        </div>
+        <div class="code-block">
+          <div class="code-head"><span>代码 8 · QuizController.decideDifficulty（节选）</span><span>Java · 两轮同向升降档</span></div>
+<pre><code>boolean thisUp = correctRate &gt;= 0.8 &amp;&amp; skipRate &lt;= 0.1 &amp;&amp; avgDur &lt;= 60;
+boolean thisDown = correctRate &lt;= 0.4 || skipRate &gt;= 0.3;
+// lastUp / lastDown 由 recent.get(1)（上一次已完成会话）的统计量同样计算
+if (thisUp &amp;&amp; lastUp &amp;&amp; current &lt; 3) return current + 1;
+if (thisDown &amp;&amp; lastDown &amp;&amp; current &gt; 1) return current - 1;
+return current;</code></pre>
+        </div>
+        <p>
+          这一策略的代价是对学生水平变化的响应慢一轮，好处是避免在 60%–80% 的边界区间频繁抖动；提示词也会把档位翻译为明确的认知要求，降低「同一个 1 档在不同科目难度不一致」的问题。实际运行中，若课程刚开始积累数据，多数学生停留在 1 档，随作答轮次增加逐步升到 2 档。
+        </p>
+
+        <h3>4.8 实现效果与验证</h3>
+        <p>
+          2026 年 12 月的一次真实学生出题验证中，一名已完成 4 个章节学习的学生发起练习，后端按上述链路返回 <strong>15 道题</strong>（单选 7、判断 3、解析 3、填空 2），每题均带有 <code class="inline-code">knowledge</code> 字段，并在返回前完成 <code class="inline-code">qid</code> 绑定与薄弱知识点排序；<code class="inline-code">quiz_session</code> 正确记录了难度、章节范围与题型数量。该验证说明「章节约束 → 并行组卷 → 缓存 → 知识点绑定」链路可端到端工作，但样本仅一名学生、单次运行，不构成教学质量层面的效果证据。
+        </p>
+
+        <div class="key-points">
+          <div class="kp-title">本章要点 · KEY TAKEAWAYS</div>
+          <ul>
+            <li><strong>出题边界：</strong>只读取 <code class="inline-code">chapter_read_progress</code> 中已学且启用的章节，固定 15 题 = 单选 7、判断 3、解析 3、填空 2。</li>
+            <li><strong>并发与成本：</strong>异步任务 + 四题型并行 + Singleflight 合并 + MD5 参数指纹两级缓存，把同指纹的重复模型调用压到一次。</li>
+            <li><strong>判分与难度：</strong>规则判分、批量语义判分与 Dice 相似度兜底；难度仅在连续两轮同向满足条件时于 1–3 档间升降。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ================= 05 知识追踪 BKT ================= -->
+      <section class="paper-section" id="bkt">
+        <div class="sec-eyebrow">CHAPTER 05 · KNOWLEDGE TRACING</div>
+        <h2>05 知识追踪：BKT 与薄弱知识点优先</h2>
+        <p class="lead">
+          知识追踪模块把「一次答题」转化为「知识点掌握概率的更新」。它不上训练的深度模型，而是用固定的 BKT 参数在每次交卷时逐题推进，并把每一步的前后概率写成快照，支撑教师端曲线与下一次出题的薄弱点排序。
+        </p>
+
+        <h3>5.1 模型参数与两步更新</h3>
+        <p>
+          模型为每个「学生 × 知识点」维护一个掌握概率 <i>P</i>(<i>L</i>)，初值取先验 <i>P</i>(<i>L</i><sub>0</sub>) = 0.30。每作答一道题，依次执行<strong>观测更新</strong>与<strong>学习更新</strong>两步。设当前掌握概率为 <i>p</i>、失误率为 <i>s</i>、猜测率为 <i>g</i>、学习转移概率为 <i>T</i>，观测修正按式（2）进行，随后按式（3）叠加「做题本身带来的掌握增量」。
+        </p>
+        <div class="formula" id="eq-2">
+          <div class="math cases">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>答对（<i>r</i> = 1）：</span>
+              <span><i>P</i>(<i>L<sub>t</sub></i> | <i>r</i>=1) = <span class="frac"><span class="up"><i>p</i>(1 − <i>s</i>)</span><span class="dn"><i>p</i>(1 − <i>s</i>) + (1 − <i>p</i>)<i>g</i></span></span></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>答错（<i>r</i> = 0）：</span>
+              <span><i>P</i>(<i>L<sub>t</sub></i> | <i>r</i>=0) = <span class="frac"><span class="up"><i>p</i> · <i>s</i></span><span class="dn"><i>p</i> · <i>s</i> + (1 − <i>p</i>)(1 − <i>g</i>)</span></span></span>
+            </div>
+          </div>
+          <div class="eq-no">（2）</div>
+        </div>
+        <div class="formula" id="eq-3">
+          <div class="math"><i>P</i>(<i>L<sub>t</sub></i>) = <i>P</i>(<i>L<sub>t</sub></i> | <i>obs</i>) + [1 − <i>P</i>(<i>L<sub>t</sub></i> | <i>obs</i>)] · <i>T</i></div>
+          <div class="eq-no">（3）</div>
+        </div>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 6</b>　BKT 模型参数取值（与 <code>MasteryService</code> 常量一致）</div>
+          <table class="data-table">
+            <thead><tr><th style="width:26%">参数</th><th style="width:12%">符号</th><th style="width:14%">取值</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>初始掌握概率</td><td><i>P</i>(<i>L</i><sub>0</sub>)</td><td class="num">0.30</td><td>新知识点、未作答过的默认先验（数据库默认值也是 0.3000）</td></tr>
+              <tr><td>学习转移概率</td><td><i>T</i></td><td class="num">0.10</td><td>每作答一道题，即便答错也会获得的掌握增量</td></tr>
+              <tr><td>失误概率</td><td><i>S</i></td><td class="num">0.10</td><td>已经掌握但仍答错的概率，保证一次失误不会把概率打到接近 0</td></tr>
+              <tr><td>选择题猜测率</td><td><i>G</i></td><td class="num">0.25</td><td>四个选项中随机猜中的概率</td></tr>
+              <tr><td>判断题猜测率</td><td><i>G</i></td><td class="num">0.50</td><td>二选一，答对提供的「掌握证据」最弱</td></tr>
+              <tr><td>填空题猜测率</td><td><i>G</i></td><td class="num">0.05</td><td>需填写具体内容，蒙对概率很低，答对证据最强</td></tr>
+              <tr><td>解析题</td><td>—</td><td>不更新</td><td>主观题判分噪声较大，交卷更新时直接跳过解析题</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="code-block">
+          <div class="code-head"><span>代码 9 · MasteryService.step</span><span>Java · 观测更新 + 学习更新</span></div>
+<pre><code>/** BKT 两步更新：观测修正 + 学习增量 */
+double step(double p, boolean correct, double guess) {
+    double pSlip = P_SLIP;
+    double pObs;
+    if (correct) {
+        double num = p * (1 - pSlip);
+        pObs = num / (num + (1 - p) * guess);
+    } else {
+        double num = p * pSlip;
+        pObs = num / (num + (1 - p) * (1 - guess));
+    }
+    return pObs + (1 - pObs) * P_LEARN;
+}</code></pre>
+        </div>
+        <p>
+          这里的参数取值经过工程折中：若 <i>T</i> 取经典的 0.2 以上，几次答对就会把概率推到接近 1，后续题目很难再区分；当前取 <i>T</i> = 0.10、<i>S</i> = 0.10，使连续答对能较快收敛到 0.9 以上，而单次答错仍有明显下降但不会归零。每次会话按知识点聚合后统一截断到 [0.01, 0.99]，避免概率贴边导致后续更新失去区分度。
+        </p>
+
+        <h3>5.2 题目—知识点绑定：qid 内容指纹</h3>
+        <p>
+          大模型每次生成的题目文本可能不同，系统需要一个稳定标识把「生成时的题目」与「交卷时的作答」关联到同一知识点。做法是对「课程 ID + 题干」取 MD5 作为内容指纹 <code class="inline-code">qid = md5(courseId + "|" + question.trim())</code>：同一道题生成与交卷时重算得到同一个 qid，题库缓存共享时也能保持幂等。
+        </p>
+        <p>
+          生成阶段，<code class="inline-code">MasteryService.bindQuestions</code> 为每道题写入 <code class="inline-code">qid</code> 并读取其 <code class="inline-code">knowledge</code> 字段：若该课程下已存在同名知识点则直接复用；不存在且标签长度在 2–40 字之间时自动创建 <code class="inline-code">knowledge_point</code>（按 <code>sort_order</code> 递增，<code>status = 1</code>）；若题目没有标注或名称无法匹配，则退回到关键词匹配——把知识点名称按「与、和、的、顿号、逗号、斜杠、空白」切分为词，在题干中查找长度不小于 2 的命中词并取最长者，避免「函数」抢过「导数」。最后以 <code class="inline-code">INSERT IGNORE INTO question_knowledge(qid, knowledge_id, course_id)</code> 完成绑定。
+        </p>
+
+        <h3>5.3 交卷更新与掌握度快照</h3>
+        <p>
+          交卷时 <code class="inline-code">updateFromSession</code> 跳过空题干与解析题，把其余作答按知识点分组（<code class="inline-code">LinkedHashMap</code> 保留出现顺序）。对每个知识点：读取当前掌握概率 <code class="inline-code">before</code>（无记录取 0.30），按作答顺序逐题调用 <code class="inline-code">step</code>，题型对应的猜测率由 <code class="inline-code">guessRate</code> 给出（判断 0.50、填空 0.05，其余 0.25）；组内更新完毕后截断，写入 <code class="inline-code">user_knowledge_mastery</code>（累加 <code>attempts</code> 与 <code>correct</code>，更新 <code>last_session_id</code>），并插入一条 <code class="inline-code">mastery_snapshot</code> 记录 <code>p_before</code>、<code>p_after</code>、<code>question_count</code>、<code>correct_count</code> 与 <code>session_id</code>。
+        </p>
+        <p>
+          快照表承担两类展示：报告页的「本次变化」（按 <code>session_id</code> 查询该会话前后概率与差值 <code>delta</code>）和教师端 / 学生端的历史曲线（按知识点按时间读取 <code>p_before</code>、<code>p_after</code>）。所有 BKT 更新都包在独立的 try-catch 中，即使知识点绑定失败也不会影响交卷主流程。
+        </p>
+
+        <h3>5.4 薄弱点优先与课程掌握度</h3>
+        <p>
+          题库是按课程共享的，无法为每位学生单独生成一套题，但<strong>出题顺序可以个性化</strong>。返回题目之前，<code class="inline-code">orderByWeakness</code> 读取该学生在当前课程下每个知识点的 <code class="inline-code">p_mastery</code>，通过 <code class="inline-code">question_knowledge</code> 找到每道题的 <code class="inline-code">knowledge_id</code>，按掌握概率升序重排题目并重写题号：没有掌握记录的知识点按先验 0.30 处理，无法关联知识点的题目排在最后（排序键 1.0）。这样下一次练习会先出现最薄弱知识点的题目，同时保持整卷题目不变以保证题库缓存有效。
+        </p>
+        <p>
+          科目级掌握度按作答次数加权汇总，避免只做过一道题的知识点被过度放大：
+        </p>
+        <div class="formula">
+          <div class="math"><i>M</i><sub>course</sub> = <span class="frac"><span class="up">Σ<sub>k</sub> <i>p<sub>k</sub></i> · max(<i>n<sub>k</sub></i>, 1)</span><span class="dn">Σ<sub>k</sub> max(<i>n<sub>k</sub></i>, 1)</span></span></div>
+          <div class="eq-no">加权掌握度</div>
+        </div>
+        <p>
+          其中 <i>p<sub>k</sub></i> 为知识点 <i>k</i> 的掌握概率，<i>n<sub>k</sub></i> 为累计作答次数（仅统计 <code>attempts &gt; 0</code> 的知识点）；没有数据时返回先验 0.30。知识点列表接口以左连接返回全部启用知识点，未作答的也带 0.3 的默认值，便于前端展示完整雷达或条形图。
+        </p>
+
+        <h3>5.5 典型作答序列推演（可交互）</h3>
+        <p>
+          为直观展示参数行为，下面的实验室用与 <code class="inline-code">MasteryService.step</code> 完全相同的公式实时计算：你可以选择题型并点击「答对 / 答错」，观察掌握概率、变化轨迹与步骤记录，也可以一键载入四种典型序列。需要强调：这是<strong>按实现公式的参数行为推演</strong>，不是真实课堂中的对照实验；单题推演不做截断，以便观察公式本身，实际交卷写入数据库时会截断到 [0.01, 0.99]。
+        </p>
+
+        <div class="bkt-lab" id="bktLab">
+          <div class="bkt-top">
+            <div class="bkt-score">
+              <div class="bs-label">当前掌握概率 · P(L)</div>
+              <div class="bs-value"><span id="bktValue">0.300</span><small id="bktDelta"></small></div>
+              <div class="bs-meter"><i id="bktMeter"></i></div>
+              <div class="bs-state" id="bktState">尚未作答：先验 P(L₀) = 0.30</div>
+            </div>
+            <div class="bkt-controls">
+              <div class="bc-title">选择一道题作答 · 公式按实现实时计算</div>
+              <div class="bc-group">
+                <span>选择题 · 猜对率 0.25</span>
+                <button class="bc-btn ok" type="button" data-ok="1" data-g="0.25">答对</button>
+                <button class="bc-btn bad" type="button" data-ok="0" data-g="0.25">答错</button>
+              </div>
+              <div class="bc-group">
+                <span>判断题 · 猜对率 0.50</span>
+                <button class="bc-btn ok" type="button" data-ok="1" data-g="0.5">答对</button>
+                <button class="bc-btn bad" type="button" data-ok="0" data-g="0.5">答错</button>
+              </div>
+              <div class="bc-group">
+                <span>填空题 · 猜对率 0.05</span>
+                <button class="bc-btn ok" type="button" data-ok="1" data-g="0.05">答对</button>
+                <button class="bc-btn bad" type="button" data-ok="0" data-g="0.05">答错</button>
+              </div>
+              <div class="bc-actions">
+                <button class="bc-btn ghost" type="button" id="bktReset">重置推演</button>
+                <span>载入典型序列：</span>
+                <div class="bkt-presets" style="margin:0">
+                  <button class="bkt-preset" type="button" data-preset="sel5ok">选择题 5 对</button>
+                  <button class="bkt-preset" type="button" data-preset="judge3ok">判断题 3 对</button>
+                  <button class="bkt-preset" type="button" data-preset="sel2ok3bad">选择题 2 对 3 错</button>
+                  <button class="bkt-preset" type="button" data-preset="fill3ok">填空题 3 对</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="bkt-bottom">
+            <div class="bkt-chart-wrap">
+              <div class="bl-title">掌握概率轨迹 · P(L) ∈ [0, 1]</div>
+              <svg class="bkt-chart" id="bktChart" viewBox="0 0 520 236" role="img" aria-label="当前作答序列的掌握概率轨迹图"></svg>
+            </div>
+            <div class="bkt-log">
+              <div class="bl-title">本次推演步骤</div>
+              <ol class="bkt-log-list" id="bktLog"><li class="empty">点击「答对 / 答错」或载入序列开始推演</li></ol>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 7</b>　典型作答序列下的知识点掌握概率变化（按实现公式推演，保留三位小数）</div>
+          <table class="data-table">
+            <thead><tr><th>作答序列</th><th class="num">初始</th><th class="num">第 1 题</th><th class="num">第 2 题</th><th class="num">第 3 题</th><th class="num">第 4 题</th><th class="num">第 5 题</th></tr></thead>
+            <tbody>
+              <tr><td>选择题：5 对 0 错</td><td class="num">0.300</td><td class="num">0.646</td><td class="num">0.881</td><td class="num">0.967</td><td class="num">0.992</td><td class="num">0.998</td></tr>
+              <tr><td>判断题：3 对 0 错</td><td class="num">0.300</td><td class="num">0.492</td><td class="num">0.672</td><td class="num">0.808</td><td class="num">—</td><td class="num">—</td></tr>
+              <tr><td>选择题：2 对 3 错</td><td class="num">0.300</td><td class="num">0.646</td><td class="num">0.881</td><td class="num">0.547</td><td class="num">0.225</td><td class="num">0.134</td></tr>
+              <tr><td>填空题：3 对 0 错</td><td class="num">0.300</td><td class="num">0.897</td><td class="num">0.994</td><td class="num">1.000</td><td class="num">—</td><td class="num">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          从推演可以读出三个参数直觉：其一，<strong>猜测率决定单次答对的证据强度</strong>：同样是从 0.30 起步，判断题答对一次只升到 0.492，选择题升到 0.646，填空题则直接到 0.897；其二，<strong>学习增量让小步前进也会累积</strong>，但失误项让答错的下降幅度明显大于答对的上升幅度，例如选择题从 0.881 答错一次降到 0.547，连续答错进一步降到 0.225 与 0.134；其三，<strong>截断只在会话结束发生</strong>，因此表内会出现 0.998 与 1.000 的未截断中间值，落库前会被收敛到 0.99。
+        </p>
+
+        <h3>5.6 知识追踪数据模型</h3>
+        <p>
+          知识追踪与答题核心共涉及 7 张表：<code class="inline-code">quiz_session</code> 与 <code class="inline-code">quiz_answer</code> 记录会话与逐题作答，<code class="inline-code">knowledge_point</code> 维护课程知识点，<code class="inline-code">question_knowledge</code> 以 <code class="inline-code">(qid, knowledge_id)</code> 复合主键绑定动态题目与知识点，<code class="inline-code">user_knowledge_mastery</code> 存当前掌握概率与累计次数，<code class="inline-code">mastery_snapshot</code> 存每轮前后概率快照，<code class="inline-code">document_vector</code> 存课程分块与向量。下图按功能域分列展示全部物理字段。
+        </p>
+
+        <figure class="diagram-card" id="fig-erd">
+          <figcaption class="diagram-head">
+            <div class="dh-title">
+              <span class="viz-kicker">图 4 · ERD · 物理表结构</span>
+              <h3>知识追踪与答题核心数据模型</h3>
+            </div>
+            <div class="diagram-actions">
+              <span class="diagram-hint">7 张表 · 全部物理字段 · 主键 / 外键标记</span>
+              <button class="btn-mini" type="button" data-expand>放大阅读</button>
+              <a class="btn-mini" href="paper/diagrams/knowledge-model.html" target="_blank" rel="noopener">全屏打开 ↗</a>
+            </div>
+          </figcaption>
+          <div class="diagram-frame" style="--dh: 700px">
+            <iframe src="paper/diagrams/knowledge-model.html" title="知识追踪与答题核心数据模型 ERD 交互图" loading="lazy"></iframe>
+          </div>
+          <div class="diagram-foot"><b>读图：</b>按功能域分为「答题会话」「知识追踪」「向量检索」三列；<code>quiz_answer.session_id</code> 为数据库外键，其余 <code>knowledge_id</code>、<code>session_id</code> 为应用层维护的逻辑外键；<code>user_id</code>、<code>course_id</code> 指向未展开的 user 与 course 表。</div>
+        </figure>
+
+        <div class="key-points">
+          <div class="kp-title">本章要点 · KEY TAKEAWAYS</div>
+          <ul>
+            <li><strong>参数：</strong><i>P</i>(<i>L</i><sub>0</sub>) = 0.30、<i>T</i> = 0.10、<i>S</i> = 0.10；猜测率按题型取 0.25 / 0.50 / 0.05，解析题不参与更新。</li>
+            <li><strong>绑定：</strong><code class="inline-code">qid = MD5(courseId | 题干)</code> 把动态生成的题目与知识点稳定关联，每次交卷写入前后概率快照。</li>
+            <li><strong>应用：</strong>按掌握概率升序重排题目实现薄弱点优先，科目掌握度按作答次数加权汇总。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ================= 06 系统支撑 ================= -->
+      <section class="paper-section" id="support">
+        <div class="sec-eyebrow">CHAPTER 06 · ENGINEERING SUPPORT</div>
+        <h2>06 系统支撑与工程实现</h2>
+        <p class="lead">
+          除了两条 AI 主链路，系统还需要认证、权限、限流、缓存降级、实时通信、AI Agent 与自动排课等工程能力。这一章聚焦它们与算法链路的配合方式，以及代码里真正生效的那些细节。
+        </p>
+
+        <h3>6.1 认证、单设备登录与 RBAC</h3>
+        <p>
+          登录接口先按用户名或学号查找账号，校验账号状态与 BCrypt 密码哈希；账号不存在与密码错误返回同一提示，避免账号枚举。校验通过后签发 JWT，并把令牌写入 <code class="inline-code">user.current_token</code>，旧令牌随即失效。请求进入 <code class="inline-code">JwtAuthFilter</code> 时按以下顺序处理：
+        </p>
+        <ol>
+          <li>放行 <code class="inline-code">/api/auth/**</code> 下的登录相关接口，避免浏览器残留的旧令牌提前拦截登录请求。</li>
+          <li>解析 <code class="inline-code">Authorization: Bearer …</code>：JWT 过期或无效返回 <strong>401「登录已过期，请重新登录」</strong>。</li>
+          <li>识别访客令牌（claims 中 <code class="inline-code">guest = true</code>）：跳过单设备校验，但除 GET / HEAD / OPTIONS 外的请求一律返回 <strong>403</strong>，保证访客只能浏览。</li>
+          <li>单设备校验：把令牌与数据库中的 <code class="inline-code">current_token</code> 比较，不一致返回 <strong>401「账号已在其他设备登录，请重新登录」</strong>，从而支持新登录踢掉旧会话。</li>
+          <li>加载 RBAC 角色编码与权限编码，分别包装为 <code class="inline-code">ROLE_*</code> 与权限 authority 放入 <code class="inline-code">SecurityContext</code>；若 RBAC 未配置则退回 JWT 中的 role 数值授予单一角色。</li>
+        </ol>
+        <p>
+          这一设计把「JWT 的无状态校验」与「<code>current_token</code> 的服务端状态」组合起来：大多数情况下只做一次数据库查询即可完成令牌有效性与单设备判定，方法级 <code class="inline-code">@PreAuthorize</code> 再基于角色 / 权限做细粒度控制，例如题库预热接口仅允许教师或管理员调用。
+        </p>
+
+        <h3>6.2 限流、缓存与降级</h3>
+        <p>
+          系统对大模型调用设置了两级限流：全局 20 次/秒与单用户 10 次/分钟。当 <code class="inline-code">app.redis.enabled=true</code> 时，<code class="inline-code">RedisRateLimiterService</code> 用一段 Lua 脚本完成固定窗口计数：<code class="inline-code">INCR</code> 计数并在首次计数时设置过期时间，超过阈值返回 0；脚本保证「计数 + 过期」的原子性，多实例共享同一阈值。若 Redis 未启用或执行异常返回 <code class="inline-code">null</code>，<code class="inline-code">LlmService</code> 自动回退到本地 Guava <code class="inline-code">RateLimiter</code>（全局限流器 20/s，每个用户一个 10 次/分钟限流器）。前台调用使用 <code class="inline-code">tryAcquire</code>，被限流时抛出明确提示「AI 服务繁忙，请稍后再试」或「请求过于频繁，请稍后再试」；后台出题使用 <code class="inline-code">chatQueued</code> 的 <code class="inline-code">acquire()</code> 排队等待，而不是直接拒绝。
+        </p>
+        <p>
+          <code class="inline-code">RedisCacheService</code> 同样遵循「Redis 优先、异常回退本地」：读取时若 Redis 未命中或异常则检查 JVM 内的 <code class="inline-code">ConcurrentHashMap&lt;String, LocalValue&gt;</code>，并校验过期时间戳；写入时先写 Redis，失败则写入本地并设置过期时间；按前缀清理时同时清理 Redis 与本地键。这一层被题库缓存、限流等复用，使单机开发环境不安装 Redis 也能完整运行。
+        </p>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 8</b>　关键依赖异常的降级策略</div>
+          <table class="data-table">
+            <thead><tr><th style="width:22%">异常场景</th><th style="width:38%">降级 / 兜底行为</th><th>实现位置</th></tr></thead>
+            <tbody>
+              <tr><td>Redis 不可用</td><td>缓存回退 JVM 本地 Map；限流回退本地 Guava RateLimiter</td><td class="mono">RedisCacheService / LlmService</td></tr>
+              <tr><td>Embedding 服务不可用</td><td>答疑关键词 LIKE 匹配；出题读取课时正文；均无结果时返回空上下文</td><td class="mono">RagService</td></tr>
+              <tr><td>大模型主观题判分失败</td><td>未判定题目改用字符二元组 Dice ≥ 0.35 判定</td><td class="mono">QuizController</td></tr>
+              <tr><td>大模型接口报错</td><td>记录最近失败原因（余额不足 / Key 无效 / 限流 / 超时）并在任务错误中透出</td><td class="mono">LlmService.lastFailure</td></tr>
+              <tr><td>出题瞬时并发</td><td>任务提交固定线程池排队；同指纹 Singleflight；Redis + MySQL 缓存回源</td><td class="mono">QuizController / QuestionGenerationService / QuestionBankService</td></tr>
+              <tr><td>章节内容更新</td><td>内容版本变化使缓存指纹失效，旧题库不再命中</td><td class="mono">QuestionGenerationService.contentVersion</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>6.3 WebSocket 实时通道</h3>
+        <p>
+          系统通过 <code class="inline-code">/ws/schedule</code> 复用一条 WebSocket 通道，同时承载课表变更（<code class="inline-code">schedule_update</code>）、群聊消息（<code class="inline-code">chat_update</code>）与学生上下线状态广播。服务端 <code class="inline-code">ScheduleWebSocketHandler</code> 用 <code class="inline-code">ConcurrentHashMap&lt;Long, WebSocketSession&gt;</code> 维护学生会话：同一用户的新连接会自动关闭旧连接，避免多端重连留下重复 session；教师会话放入单独的集合并按 userId 建立映射，用于点对点或广播。
+        </p>
+        <p>
+          推送侧做了两层去重：定时清理 60 秒前的去重表项，并以 <code class="inline-code">userId:type:contentHash</code> 为键，60 秒内同一用户的同类型同内容只推送一次；这避免了调课通知按学生逐条落库后在群聊中刷屏。Android 端 <code class="inline-code">WebSocketManager</code> 在连接成功后启动 30 秒周期心跳发送 <code class="inline-code">ping</code>，服务端回复 <code class="inline-code">pong</code>；<code class="inline-code">onFailure</code> 时把 <code class="inline-code">connected</code> 置 false 并延迟 5 秒重连，<code class="inline-code">connected</code> 标志同时阻止重复连接。
+        </p>
+
+        <figure class="diagram-card" id="fig-ws">
+          <figcaption class="diagram-head">
+            <div class="dh-title">
+              <span class="viz-kicker">图 5 · LIFECYCLE · 连接状态机</span>
+              <h3>实时通信连接生命周期</h3>
+            </div>
+            <div class="diagram-actions">
+              <span class="diagram-hint">5 个状态 · 心跳 / 重连 / 主动断开</span>
+              <button class="btn-mini" type="button" data-expand>放大阅读</button>
+              <a class="btn-mini" href="paper/diagrams/ws-lifecycle.html" target="_blank" rel="noopener">全屏打开 ↗</a>
+            </div>
+          </figcaption>
+          <div class="diagram-frame" style="--dh: 600px">
+            <iframe src="paper/diagrams/ws-lifecycle.html" title="实时通信连接生命周期状态图" loading="lazy"></iframe>
+          </div>
+          <div class="diagram-foot"><b>读图：</b>未连接 → 连接中 → 已连接为主路径；连接或链路失败进入「等待重连」，5 秒后重新连接；<code>disconnect()</code> 主动关闭进入终态；服务端对重复连接会关闭同一学生的旧会话。</div>
+        </figure>
+
+        <h3>6.4 管理端 AI Agent：协议、工具与审计</h3>
+        <p>
+          「智学助手」是管理端面向管理员与教师的 AI Agent。它不直接让模型自由发挥，而是用<strong>严格 JSON 协议 + 工具白名单 + 二次确认</strong>约束：每轮对话，<code>AgentPromptBuilder</code> 把当前用户、角色、日期、学期、数据范围、最近一次查询对象、管理端页面路由以及按角色过滤后的「工具目录 JSON」写入系统提示词，要求模型只能输出三种 JSON 对象之一：<code class="inline-code">{"type":"action", ...}</code>（调用某个工具）、<code class="inline-code">{"type":"answer", ...}</code>（回答或功能指引）或 <code class="inline-code">{"type":"clarify", ...}</code>（信息不足时请用户选择），且<strong>每轮只允许调用一个工具</strong>。
+        </p>
+        <p>
+          模型返回后，<code>AgentProtocolParser</code> 忽略 Markdown 代码围栏与前后解释，截取第一个完整 JSON 对象解析；解析失败时，服务带「上一次输出不是合法 JSON，请只输出一个 JSON 对象」的纠正消息重试一次，仍失败且返回的是普通文本时则作为回答展示而不执行任何动作。若解析为 <code class="inline-code">action</code>，<code>AgentToolRegistry.requireAllowed</code> 会再次做白名单与角色校验（例如教师不能操作非任教班级）；只读工具直接执行，删除等高风险工具则先生成 <code class="inline-code">preview</code>，把待执行动作与一次性确认令牌存入会话，返回确认卡片（前端要求长按 3 秒解锁再点击确认）。确认接口消费令牌时校验令牌、过期时间（5 分钟）并重新校验角色，取消或过期不修改数据。
+        </p>
+        <p>
+          会话保存在 <code class="inline-code">AgentSessionStore</code> 的内存 Map 中：30 分钟无活动过期，单用户最多保留 5 个会话，单会话最多保留 20 条消息，每次请求只携带最近 9 条历史；同一会话通过 <code class="inline-code">synchronized (session.getLock())</code> 串行处理，避免并发重复执行。工具执行结果统一转为操作卡片，并把「页面名 → 路由」渲染为 Markdown 链接；每次请求、确认、取消与执行结果都写入 AI 操作审计，便于在管理端追溯。
+        </p>
+
+        <figure class="diagram-card" id="fig-agent">
+          <figcaption class="diagram-head">
+            <div class="dh-title">
+              <span class="viz-kicker">图 6 · WORKFLOW · Agent 工具调用闭环</span>
+              <h3>管理端 AI Agent 工具调用闭环</h3>
+            </div>
+            <div class="diagram-actions">
+              <span class="diagram-hint">4 条泳道 · 确认门 · 审计路径</span>
+              <button class="btn-mini" type="button" data-expand>放大阅读</button>
+              <a class="btn-mini" href="paper/diagrams/agent-loop.html" target="_blank" rel="noopener">全屏打开 ↗</a>
+            </div>
+          </figcaption>
+          <div class="diagram-frame" style="--dh: 640px">
+            <iframe src="paper/diagrams/agent-loop.html" title="管理端 AI Agent 工具调用闭环工作流图" loading="lazy"></iframe>
+          </div>
+          <div class="diagram-foot"><b>读图：</b>用户指令进入 AgentService 后与 DeepSeek 进行一轮 JSON 协议交互；协议解析出 <code>answer / clarify</code> 直接答复，解析出 <code>action</code> 时写操作经过二次确认门，只读工具由服务直接调用；执行结果经审计与结果卡片返回。图中省略了「会话与实体记忆」节点以避免连线交叉，其职责见正文说明。</div>
+        </figure>
+
+        <h3>6.5 自动排课：贪心 + 回溯与约束满足</h3>
+        <p>
+          排课不是 AI 链路的一环，但它是系统中约束最强、最容易产生冲突的业务算法。实现采用「<strong>贪心分配为主、失败回溯与原因报告为辅</strong>」的策略，核心约束包括：同一班级、同一教师、同一教室在同一周同一节次不能冲突；连堂课不能跨课间；教室类型与容量必须满足教学任务要求；教师调课后锁定的课表不能被自动排课覆盖。
+        </p>
+        <ul>
+          <li><b>任务预处理</b>：按学期加载待排 / 失败任务（全量重排时包含已排任务），过滤掉 <code class="inline-code">schedule_lock</code> 中已锁定的「课程 + 班级」组合；再按难度排序——实训课、连堂课、专业核心课、公共基础课依次优先，让约束多的任务先挑时段。</li>
+          <li><b>候选时段</b>：单节课可落在第 1–8 节；两连堂只允许从第 1、3、5、7 节开始；三连堂与四连堂从第 1、5 节开始，避免跨越课间；再按「首选上午 / 下午 / 不限」计算优先级，并在同优先级下优先选择天负载较少的工作日、节次从早到晚，使任务在周内分散。</li>
+          <li><b>三维冲突检测</b>：对候选教室，按「类型匹配 + 容量不小于班级人数」筛选，并按已使用次数升序排序以均衡负载；对每个教室逐周检查 <code class="inline-code">1..maxWeeks</code> 的班级 / 教师 / 教室冲突，任一周冲突即换下一间教室或下一个时段。</li>
+          <li><b>写入与报告</b>：分配成功后按块批量写入 <code class="inline-code">schedule</code>（按周拆记录、按班级学生展开），节次时间由 <code>BellTimeService</code> 按年级与单双周解析，缺失时回退内置作息；若某任务所有时段都找不到可用教室或教师，则记录失败原因而不是死循环。返回结果包含成功、部分成功与失败任务数。</li>
+        </ul>
+        <p>
+          手动调课与自动排课共享同一套冲突检测器，调课接口在事务中校验目标时段并把变更通过 WebSocket 推送给相关学生；锁定记录使教师的手工调整在后续自动排课中保持稳定。
+        </p>
+
+        <h3>6.6 章节导入、OCR 与运维支撑</h3>
+        <p>
+          课程章节支持 Word 解析（<code class="inline-code">WordChapterParser</code>）与 Excel 批量导入，并返回成功 / 失败明细；管理端可根据课程名由大模型生成整门课程的章节初稿。作息表图片由独立的 RapidOCR 服务（FastAPI，默认端口 8100）处理：检测表格网格、按行识别「名称」「时间」单元格并用正则抽取起止时间，提供 <code class="inline-code">/ocr</code> 与 <code class="inline-code">/ocr/base64</code> 接口，离线且无需外部视觉模型。App 更新由 <code class="inline-code">/api/app/latest</code> 返回版本号、下载地址与更新说明，官网 APK 下载路径由 Nginx 直接以安卓安装包 MIME 类型返回。
+        </p>
+
+        <div class="key-points">
+          <div class="kp-title">本章要点 · KEY TAKEAWAYS</div>
+          <ul>
+            <li><strong>认证：</strong>JWT + <code class="inline-code">user.current_token</code> 单设备校验，RBAC 角色与权限编码注入 Spring Security。</li>
+            <li><strong>韧性：</strong>Redis 异常自动回退 JVM 缓存与限流；20/s 全局 + 10/min 单用户双限流；WebSocket 30 s 心跳、5 s 重连、60 s 推送去重。</li>
+            <li><strong>Agent 与排课：</strong>严格 JSON 协议 + 工具白名单 + 5 分钟二次确认令牌；排课采用贪心 + 回溯与班级 / 教师 / 教室三维冲突检测。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ================= 07 系统评测 ================= -->
+      <section class="paper-section" id="eval">
+        <div class="sec-eyebrow">CHAPTER 07 · EVALUATION &amp; DISCUSSION</div>
+        <h2>07 系统评测与结果讨论</h2>
+
+        <h3>7.1 测试环境</h3>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 9</b>　测试环境配置</div>
+          <table class="data-table">
+            <thead><tr><th style="width:22%">类别</th><th>配置</th></tr></thead>
+            <tbody>
+              <tr><td>服务端</td><td>Windows 开发机本地运行 Spring Boot 3.2（Java 17）+ MySQL 8 + Redis 7；云端使用 Docker Compose 编排并于阿里云 ECS 通过 Nginx 提供 HTTPS</td></tr>
+              <tr><td>客户端</td><td>Android 模拟器 Pixel 8 Pro（Android 16 / API 36），App 最低支持 API 26；Web 端使用 Playwright 驱动的 Chromium</td></tr>
+              <tr><td>AI 服务</td><td>本地 FastAPI + sentence-transformers 加载 BAAI/bge-m3（CPU 推理）；大语言模型通过 DeepSeek 对话补全接口调用</td></tr>
+              <tr><td>测试工具</td><td>Python requests / Locust / Playwright；项目 test 目录下的接口测试与前端自动化脚本</td></tr>
+              <tr><td>测试数据</td><td>本地测试库含 1190 个用户、166 门课程、69 个带内容课时、165 条向量分块、10475 次答题会话与 86707 条作答记录（包含历史测试数据）</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>7.2 功能测试</h3>
+        <p>
+          后端接口测试脚本覆盖认证、章节导入、群聊 @AI、出题与交卷、签到、调课冲突、统计与文件导入等路径，2026 年 7 月 30 日的回归全部通过；Web 管理端使用 Playwright 执行 76 个自动化用例，<strong>通过 73 个、失败 0 个、跳过 3 个</strong>（跳过项为依赖外部环境的非核心路径）。表 10 摘录了部分代表性用例。
+        </p>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 10</b>　代表性功能测试用例与结果</div>
+          <table class="data-table">
+            <thead><tr><th class="mono" style="width:16%">用例编号</th><th style="width:33%">测试内容</th><th style="width:30%">预期结果</th><th>实际结果</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">TC-AUTH-01</td><td>使用正确账号密码登录</td><td>返回 200 及 token、角色、权限</td><td>通过（200）</td></tr>
+              <tr><td class="mono">TC-AUTH-02</td><td>使用错误密码登录</td><td>提示账号或密码错误</td><td>通过（400）</td></tr>
+              <tr><td class="mono">TC-CHAT-01</td><td>在课程群聊发送消息并 @AI 提问</td><td>消息保存成功并返回基于课程资料的 AI 回复</td><td>通过（200）</td></tr>
+              <tr><td class="mono">TC-CHAPTER-02</td><td>学生调用章节导入接口</td><td>拒绝访问</td><td>通过（403）</td></tr>
+              <tr><td class="mono">TC-CHAPTER-03</td><td>教师导入 Excel 章节</td><td>导入成功并返回章节与课时数</td><td>通过（200）</td></tr>
+              <tr><td class="mono">TC-QUIZ-01</td><td>发起 AI 出题并交卷</td><td>生成题目，提交后返回判分与错题分析</td><td>通过（200）</td></tr>
+              <tr><td class="mono">TC-ADJ-02</td><td>教师调课至冲突时段</td><td>识别冲突并拒绝调课</td><td>通过（400）</td></tr>
+              <tr><td class="mono">TC-IMP-01</td><td>上传课表文件预览</td><td>解析出结构化课表记录</td><td>通过（200，提取 31 条）</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>7.3 性能与并发测试</h3>
+        <p>
+          2026 年 8 月 16 日使用 Locust 对高频接口进行混合压测，总请求 1032 次、失败 0 次，平均响应时间 33.1 ms，中位数 11 ms，P95 为 100 ms，最大 242.2 ms，吞吐约 35.4 请求/秒。登录接口因 BCrypt 校验与 <code class="inline-code">current_token</code> 写库开销，平均耗时 84.6 ms，是全部接口中最高的；其余读接口平均在 5–13 ms。
+        </p>
+        <div class="viz-card" id="loadTest">
+          <div class="viz-head">
+            <div>
+              <span class="viz-kicker">图 8 · LOAD TEST · 实验 2 · Locust 2026-08-16</span>
+              <h3>典型接口响应时间：平均 vs 95% 分位</h3>
+            </div>
+            <p class="viz-note">本地开发机混合压测 · 1032 请求 · 0 失败 · 35.4 req/s</p>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi"><b>1032</b><span>总请求数</span></div>
+            <div class="kpi"><b class="good">0</b><span>失败请求</span></div>
+            <div class="kpi"><b class="cyan">33.1 ms</b><span>平均响应</span></div>
+            <div class="kpi"><b>11 ms</b><span>中位数</span></div>
+            <div class="kpi"><b>100 ms</b><span>P95</span></div>
+            <div class="kpi"><b>35.4</b><span>请求 / 秒</span></div>
+          </div>
+          <div class="bar-chart" id="latencyChart" role="img" aria-label="登录、我的课程、未读消息、考试作业待办四个接口的平均响应时间与 P95 对比"></div>
+          <div class="chart-legend">
+            <span class="legend-item"><i class="swatch avg"></i>平均响应时间 / ms</span>
+            <span class="legend-item"><i class="swatch p95"></i>P95 响应时间 / ms</span>
+          </div>
+          <p class="viz-caveat">测试说明：数据来自本地开发机，测试的是登录与课程 / 消息 / 待办等高频读接口，不包含大模型生成耗时（出题已异步化，不计入接口响应）；该结果说明常规接口在本地具备可用余量，不能直接外推为生产集群容量。</p>
+        </div>
+        <div class="table-wrap">
+          <div class="table-caption"><b>表 11</b>　并发压测主要接口统计数据</div>
+          <table class="data-table">
+            <thead><tr><th>接口</th><th class="num">请求数</th><th class="num">失败数</th><th class="num">平均 / ms</th><th class="num">中位数 / ms</th><th class="num">P95 / ms</th><th class="num">最大 / ms</th></tr></thead>
+            <tbody>
+              <tr><td>登录</td><td class="num">339</td><td class="num">0</td><td class="num">84.6</td><td class="num">76</td><td class="num">240</td><td class="num">242.2</td></tr>
+              <tr><td>我的课程</td><td class="num">187</td><td class="num">0</td><td class="num">13.4</td><td class="num">12</td><td class="num">30</td><td class="num">59.1</td></tr>
+              <tr><td>未读消息</td><td class="num">145</td><td class="num">0</td><td class="num">5.6</td><td class="num">5</td><td class="num">21</td><td class="num">21.3</td></tr>
+              <tr><td>考试作业待办</td><td class="num">150</td><td class="num">0</td><td class="num">5.1</td><td class="num">5</td><td class="num">35</td><td class="num">35.3</td></tr>
+              <tr><td><strong>汇总</strong></td><td class="num hl">1032</td><td class="num">0</td><td class="num">33.1</td><td class="num">11</td><td class="num">100</td><td class="num">242.2</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>7.4 结果讨论</h3>
+        <p>
+          把四组证据放在一起看：功能测试说明「从课程资料到答疑、从章节学习到出题交卷、从交卷到知识点更新」的主路径在接口层面是通的；检索实验说明 BGE-M3 语义向量在学生口语化提问上明显优于字面词频匹配；压测说明常规读接口与登录在本地具备百级并发余量，而真正耗时的模型生成被异步任务、单飞与缓存隔离在请求线程之外；BKT 推演说明了固定参数下掌握概率的行为边界——猜测率低、证据强，连续答对收敛快，连续答错下降明显但仍保留学习增量。需要指出的是，这些证据分别来自接口脚本、离线评测与本地压力测试，<strong>不能直接等同于课堂教学效果</strong>。
+        </p>
+
+        <h3>7.5 局限与展望</h3>
+        <div class="card-grid cols-2">
+          <div class="info-card">
+            <div class="ic-kicker">Limitation 01</div>
+            <h4>检索评测规模有限</h4>
+            <p>仅覆盖 1 门课程、18 个分块与 18 条查询；基线为字符二元组词频，并非 BM25 等更强的稀疏检索。后续需要跨学科扩大标注集，并补充多语言与长文档场景。</p>
+          </div>
+          <div class="info-card">
+            <div class="ic-kicker">Limitation 02</div>
+            <h4>未评估生成忠实度</h4>
+            <p>当前只评测了检索命中，尚未对「回答是否被检索片段支持」做系统评测。后续可参考 RAGAS<sup class="cite"><a href="#ref-5">[5]</a></sup> 构建忠实度、答案相关性与上下文精度的自动评估，并加入人工抽检。</p>
+          </div>
+          <div class="info-card">
+            <div class="ic-kicker">Limitation 03</div>
+            <h4>BKT 参数固定且为推演</h4>
+            <p>参数采用统一经验值，未按学生或课程拟合；表 7 与交互实验室均为按公式推演，未开展真实课堂随机对照。后续可按课程离线估计参数，或与 DKT / AKT 等深度模型做对比<sup class="cite"><a href="#ref-10">[10]</a><a href="#ref-12">[12]</a></sup>。</p>
+          </div>
+          <div class="info-card">
+            <div class="ic-kicker">Limitation 04</div>
+            <h4>向量召回为线性扫描</h4>
+            <p>当前对课程内分块逐一计算余弦，分块数量增大后延迟会线性上升；未启用 BM25 混合召回、重排与查询改写。后续可引入向量索引（FAISS / Milvus）与混合检索。</p>
+          </div>
+          <div class="info-card">
+            <div class="ic-kicker">Limitation 05</div>
+            <h4>单机内存态</h4>
+            <p>出题单飞表、题库缓存本地层、AI Agent 会话与 WebSocket 会话都在单机 JVM 内存中；多实例部署时需迁移到 Redis 锁 / 会话存储，并处理跨实例推送。</p>
+          </div>
+          <div class="info-card">
+            <div class="ic-kicker">Limitation 06</div>
+            <h4>压测环境非生产集群</h4>
+            <p>Locust 数据来自本地开发机，接口覆盖高频读路径与登录，不含大模型调用与文件上传；后续需要在 Docker 生产拓扑上做长时稳定性与容量测试。</p>
+          </div>
+        </div>
+        <p>
+          面向下一阶段，工程上优先的三件事是：为课程知识库接入近似最近邻索引并引入 BM25 + 向量混合召回与重排；把单飞锁与 Agent 会话迁到 Redis 以支持多实例；建立包含检索、生成忠实度与知识点追踪增益的离线评测集，再逐步开展课堂层面的对照研究。
+        </p>
+      </section>
+
+      <!-- ================= 08 结论 ================= -->
+      <section class="paper-section" id="conclusion">
+        <div class="sec-eyebrow">CHAPTER 08 · CONCLUSION</div>
+        <h2>08 结论与展望</h2>
+        <p>
+          本文以「智学职达」系统为对象，完整呈现了一个面向课程场景的智能答疑与自适应出题系统如何从算法走向工程。回答侧，系统用约 500 字句边界分块、本地 BGE-M3 向量化、余弦 Top-5 阈值 0.3 与课程助教提示词，把大模型限制在课程资料与课程边界内，并为 Embedding、向量数据与大模型异常准备了逐级降级；在小样本检索对比中，BGE-M3 的分块 Hit@1 与 MRR 明显优于字符二元组词频基线。
+        </p>
+        <p>
+          练习侧，系统以已学且启用的章节为出题范围，将单选 7、判断 3、解析 3、填空 2 共 15 题拆分为四个 <code class="inline-code">CompletableFuture</code> 并行生成，用 MD5 参数指纹、进程内 Singleflight 与 Redis + MySQL 两级缓存把重复调用压到一次，用异步任务与 2 秒轮询隔离模型耗时，并以规则判分、批量语义判分与 Dice 相似度兜底覆盖不同题型。
+        </p>
+        <p>
+          反馈侧，系统以内容指纹 qid 把动态生成的题目绑定到知识点，在交卷后按除解析题外的逐题结果执行 BKT 观测更新与学习更新，把每次变化写成快照，按掌握概率升序把薄弱知识点排在前面；工程侧则以 JWT + <code class="inline-code">current_token</code> 实现单设备登录，以 Redis Lua + 本地 Guava 实现双级限流，以 WebSocket 心跳重连与 60 秒去重支撑实时推送，以严格 JSON 协议、工具白名单与二次确认约束管理端 AI Agent，并以贪心 + 回溯完成带约束的自动排课。
+        </p>
+        <p>
+          系统的价值不在于单独某一项模型能力，而在于把这些技术组合成<strong>边界可控、可降级、可缓存、可解释</strong>的完整链路：每一步参数都能在代码与数据表中找到依据，每一个异常都有明确的回退路径，每一次作答都会变成下一次练习与教学决策的输入。未来工作将围绕混合检索与向量索引、生成忠实度评测、可迁移的分布式会话与锁、以及课堂规模的教学效果验证继续推进。
+        </p>
+
+        <div class="paper-end">
+          <h3>继续探索</h3>
+          <p>返回官网了解学生端、管理端与 AI 出题引擎的产品形态；或在交互图中放大查看每个节点的源码溯源。</p>
+          <div class="end-actions">
+            <a class="btn-mini" href="index.html">← 返回官网首页</a>
+            <a class="btn-mini" href="index.html#ai">查看 AI 出题引擎展示</a>
+            <a class="btn-mini" href="index.html#tech">查看技术架构展示</a>
+            <a class="btn-mini" href="#top">回到顶部 ↑</a>
+          </div>
+        </div>
+
+        <div class="citation-block">
+          <div class="cb-head">
+            <span class="cb-title">引用本文 · CITE THIS PAPER</span>
+            <button class="btn-mini" type="button" id="copyCite">复制引用</button>
+          </div>
+          <p id="citeText">智学职达技术团队. 基于 RAG 的课程智能答疑与自适应出题系统的设计与实现[EB/OL]. 智学职达技术论文, 2027-01. https://www.zhixuezhida.top/paper.html.</p>
+        </div>
+      </section>
+
+      <!-- ================= 参考文献 ================= -->
+      <section class="paper-section" id="refs">
+        <div class="sec-eyebrow">REFERENCES · 参考文献</div>
+        <h2>参考文献</h2>
+        <p class="muted">以下 25 条文献与官方文档均经公开渠道检索核对，均可通过 DOI、arXiv 编号或官方网址查验。</p>
+        <ol class="ref-list">
+          <li id="ref-1">LEWIS P, PEREZ E, PIKTUS A, et al. Retrieval-augmented generation for knowledge-intensive NLP tasks[C]//Advances in Neural Information Processing Systems 33. Red Hook: Curran Associates, 2020: 9459-9474.</li>
+          <li id="ref-2">GAO Y, XIONG Y, GAO X, et al. Retrieval-augmented generation for large language models: a survey[J/OL]. arXiv preprint arXiv:2312.10997, 2023. <a href="https://arxiv.org/abs/2312.10997" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2312.10997</a>.</li>
+          <li id="ref-3">袁乐, 刘绍华, 王禹, 等. 大语言模型检索增强生成优化技术研究综述[J/OL]. 计算机学报, 2026. <a href="http://cjc.ict.ac.cn/online/onlinepaper/008_yl-2026227143149.pdf" target="_blank" rel="noopener noreferrer">http://cjc.ict.ac.cn/online/onlinepaper/008_yl-2026227143149.pdf</a>.</li>
+          <li id="ref-4">CHEN J, XIAO S, ZHANG P, et al. BGE M3-Embedding: multi-lingual, multi-functionality, multi-granularity text embeddings through self-knowledge distillation[J/OL]. arXiv preprint arXiv:2402.03216, 2024. <a href="https://arxiv.org/abs/2402.03216" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2402.03216</a>.</li>
+          <li id="ref-5">ES S, JAMES J, ESPINOSA-ANKE L, et al. RAGAs: automated evaluation of retrieval augmented generation[C]//Proceedings of the 18th Conference of the European Chapter of the Association for Computational Linguistics: System Demonstrations. Stroudsburg: ACL, 2024: 150-158. DOI: 10.18653/v1/2024.eacl-demo.16.</li>
+          <li id="ref-6">JI Z, LEE N, FRIESKE R, et al. Survey of hallucination in natural language generation[J]. ACM Computing Surveys, 2023, 55(12): 1-38.</li>
+          <li id="ref-7">ZHAO W X, ZHOU K, LI J, et al. A survey of large language models[J/OL]. arXiv preprint arXiv:2303.18223, 2023. <a href="https://arxiv.org/abs/2303.18223" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2303.18223</a>.</li>
+          <li id="ref-8">DEEPSEEK-AI. DeepSeek-V3 technical report[J/OL]. arXiv preprint arXiv:2412.19437, 2024. <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2412.19437</a>.</li>
+          <li id="ref-9">CORBETT A T, ANDERSON J R. Knowledge tracing: modeling the acquisition of procedural knowledge[J]. User Modeling and User-Adapted Interaction, 1995, 4(4): 253-278.</li>
+          <li id="ref-10">PIECH C, BASSEN J, HUANG J, et al. Deep knowledge tracing[C]//Advances in Neural Information Processing Systems 28. Red Hook: Curran Associates, 2015: 505-513.</li>
+          <li id="ref-11">ABDELRAHMAN G, WANG Q, NUNES B. Knowledge tracing: a survey[J]. ACM Computing Surveys, 2023, 55(11): 1-37.</li>
+          <li id="ref-12">SHEN S, LIU Q, HUANG Z, et al. A survey of knowledge tracing: models, variants, and applications[J/OL]. IEEE Transactions on Learning Technologies, 2024. <a href="https://doi.org/10.1109/TLT.2024.3383325" target="_blank" rel="noopener noreferrer">https://doi.org/10.1109/TLT.2024.3383325</a>.</li>
+          <li id="ref-13">赵雅娟, 孟繁军, 徐行健. 在线教育学习者知识追踪综述[J]. 计算机应用, 2024, 44(6): 1683-1698.</li>
+          <li id="ref-14">KASNECI E, SESSLER K, KÜCHEMANN S, et al. ChatGPT for good? On opportunities and challenges of large language models for education[J]. Learning and Individual Differences, 2023, 103: 102274.</li>
+          <li id="ref-15">卢宇, 余京蕾, 陈鹏鹤, 等. 生成式人工智能的教育应用与展望——以ChatGPT系统为例[J]. 中国远程教育, 2023(4): 24-31, 51.</li>
+          <li id="ref-16">焦建利. ChatGPT助推学校教育数字化转型——人工智能时代学什么与怎么教[J]. 中国远程教育, 2023, 43(4): 16-23.</li>
+          <li id="ref-17">UNESCO. Guidance for generative AI in education and research[R]. Paris: UNESCO, 2023.</li>
+          <li id="ref-18">广西壮族自治区教育厅. 魅力职教，八桂有为——写在2025中国（广西）—东盟职业教育合作发展大会召开之际[EB/OL]. (2025-09-15). <a href="http://jyt.gxzf.gov.cn/jyxw/jyyw/t25961665.shtml" target="_blank" rel="noopener noreferrer">http://jyt.gxzf.gov.cn/jyxw/jyyw/t25961665.shtml</a>.</li>
+          <li id="ref-19">广西壮族自治区教育厅. 关于印发广西壮族自治区高等职业教育考试招生办法的通知: 桂教规范〔2024〕19号[EB/OL]. (2024-12-31). <a href="http://jyt.gxzf.gov.cn/zfxxgk/zc/gfxwj/t19472098.shtml" target="_blank" rel="noopener noreferrer">http://jyt.gxzf.gov.cn/zfxxgk/zc/gfxwj/t19472098.shtml</a>.</li>
+          <li id="ref-20">Spring. Spring Boot reference documentation: 3.2.x[EB/OL]. <a href="https://docs.spring.io/spring-boot/docs/3.2.x/reference/html/" target="_blank" rel="noopener noreferrer">https://docs.spring.io/spring-boot/docs/3.2.x/reference/html/</a>.</li>
+          <li id="ref-21">Oracle Corporation. MySQL 8.0 reference manual[EB/OL]. <a href="https://dev.mysql.com/doc/refman/8.0/en/" target="_blank" rel="noopener noreferrer">https://dev.mysql.com/doc/refman/8.0/en/</a>.</li>
+          <li id="ref-22">Redis Ltd. Redis documentation[EB/OL]. <a href="https://redis.io/docs/latest/" target="_blank" rel="noopener noreferrer">https://redis.io/docs/latest/</a>.</li>
+          <li id="ref-23">Android Developers. Android developer documentation[EB/OL]. <a href="https://developer.android.com/docs" target="_blank" rel="noopener noreferrer">https://developer.android.com/docs</a>.</li>
+          <li id="ref-24">RAMÍREZ S. FastAPI documentation[EB/OL]. <a href="https://fastapi.tiangolo.com/" target="_blank" rel="noopener noreferrer">https://fastapi.tiangolo.com/</a>.</li>
+          <li id="ref-25">Meta Open Source. React documentation[EB/OL]. <a href="https://react.dev/" target="_blank" rel="noopener noreferrer">https://react.dev/</a>.</li>
+        </ol>
+      </section>
+    </article>
+  </div>
+
+  <!-- ===== Footer（沿用官网） ===== -->
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span class="logo"><img class="logo-img" src="assets/logo.png" alt="智学职达" />智学职达</span>
+        <p>AI Powered Learning · 中国国际大学生创新大赛参赛项目</p>
+      </div>
+      <div class="footer-copy">© 2026 智学职达 · 技术论文网页版 · 数据来自项目真实运行记录</div>
+      <div class="footer-reprint">本站原创内容与页面设计欢迎转载，转载请注明出处「智学职达」并保留原文链接：<a href="https://www.zhixuezhida.top/">https://www.zhixuezhida.top/</a></div>
+      <div class="footer-beian">
+        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">桂ICP备2026021376号</a>
+        <a class="footer-gongan" href="https://beian.mps.gov.cn/#/query/webSearch?code=45070202002848" rel="noreferrer" target="_blank">
+          <img class="footer-badge" src="assets/gongan.png" alt="公安备案图标" width="20" height="20" />
+          桂公网安备45070202002848号
+        </a>
+        <span class="footer-mail">举报邮箱：<a href="mailto:j2647046805@163.com">j2647046805@163.com</a></span>
+      </div>
+    </div>
+  </footer>
+
+  <button class="to-top" id="toTop" type="button" aria-label="回到顶部" title="回到顶部">↑</button>
+  <script src="js/paper.js?v=20270103a"></script>
+</body>
+</html>

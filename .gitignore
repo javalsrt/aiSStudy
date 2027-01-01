@@ -92,3 +92,6 @@ scripts/znxsgltest.sql
 # 安卓安装包：website/apk 已作为官网下载源纳入仓库，不再整体忽略
 # 架构图设计稿的渲染校验截图，非交付物
 docs/archify/*.visual-check*.png
+
+# Archify 候选源文件与校验回执（中间产物，页面已输出到 website/paper/diagrams）
+.archify/
